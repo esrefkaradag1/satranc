@@ -80,6 +80,7 @@ import { promoteVariationLines } from '../lib/studySync/moveList';
 import { dispatchNotification } from '../services/notificationDispatch';
 import { buildPrivateLessonSessionRecord } from '../lib/privateLessonUsage';
 import { normalizeSearchText, searchIncludesText } from '../lib/searchText';
+import { promo, usePromotionPicker } from '../lib/promotion';
 import Analysis from './Analysis';
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -2273,6 +2274,7 @@ function ClassroomHelpTip({ text }: { text: string }) {
 }
 
 const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: roomIdProp, studentId: studentIdProp }) => {
+  const { guard: promoGuard, element: promoElement } = usePromotionPicker();
   const { scopedStudents: students, scopedTransactions: transactions, refreshStudentsFromSupabase, addAttendanceRecord, showToast, confirmDialog, alertDialog, auth } = useApp();
   const showStudentCounts = canShowStudentCounts(auth);
   /** Admin: seçilen oda (null = sınıf listesi göster) */
@@ -5274,7 +5276,7 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
   ): { nextVars: Record<number, string[][]>; varRef: LiveVariationRef } | null => {
     try {
       const g = makeBuilderGame(boardDisplayFen);
-      const result = g.move({ from: from as any, to: to as any, promotion: 'q' });
+      const result = g.move({ from: from as any, to: to as any, promotion: promo() });
       if (!result) return null;
       const existingVars = displayVariations[branchMainPly] ?? [];
       const existingIdx = existingVars.findIndex((line) => line[0] === result.san);
@@ -5517,7 +5519,7 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
     ? studentPlaySideResolved
     : coachSide;
 
-  const onPieceDrop = useCallback((a: unknown, b?: unknown) => {
+  const onPieceDrop = useCallback(function self(a: unknown, b?: unknown): boolean {
     const { sourceSquare, targetSquare } = parseDropSquares(a, b);
     if (!targetSquare || !sourceSquare) return false;
 
@@ -5554,9 +5556,11 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
       commitLiveBoardState(nextFen, nextMoves, nextVars);
     };
 
+    if (promoGuard(boardDisplayFen, sourceSquare, targetSquare, () => { self(a, b); })) return false;
+
     try {
       const copy = new Chess(boardDisplayFen);
-      let move = copy.move({ from: sourceSquare, to: targetSquare, promotion: 'q' });
+      let move = copy.move({ from: sourceSquare, to: targetSquare, promotion: promo() });
 
       if (analysisMode && !move) {
         const anyTurnCopy = new Chess(boardDisplayFen);
@@ -5566,7 +5570,7 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
           fenParts[1] = piece.color;
           anyTurnCopy.load(fenParts.join(' '));
         }
-        move = anyTurnCopy.move({ from: sourceSquare, to: targetSquare, promotion: 'q' });
+        move = anyTurnCopy.move({ from: sourceSquare, to: targetSquare, promotion: promo() });
         if (move) {
           if (currentVariation) {
             const appended = appendToCurrentVariation(move.san);
@@ -5634,6 +5638,7 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
     }
     return false;
   }, [
+    promoGuard,
     game,
     moveHistory,
     variations,
@@ -6868,6 +6873,7 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
     <div
       className={`flex flex-col overflow-hidden overscroll-none rounded-none sm:rounded-2xl lg:rounded-3xl border-0 sm:border border-indigo-500/15 bg-[#0b0d14] animate-in fade-in duration-500 shadow-[0_24px_80px_rgba(0,0,0,0.55)] ring-0 sm:ring-1 ring-indigo-500/20 atmospheric-bg h-full min-h-0 max-h-[100dvh]`}
     >
+      {promoElement}
       {/* ── Canlı ders üst şerit ── */}
       <header className="shrink-0 flex items-center justify-between gap-2 sm:gap-4 px-2.5 sm:px-5 py-2 sm:py-2.5 border-b border-white/[0.06] bg-[#12121a]/95 backdrop-blur-xl z-20">
         <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
@@ -7313,7 +7319,7 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
           !isStudentView && sidebarTab === 'oyunlar' && oyunlarSection === 'position'
             ? 'lg:w-[min(480px,36vw)] lg:max-w-[560px]'
             : 'lg:w-[min(380px,28vw)] lg:max-w-[440px]'
-        } lg:shrink-0 grid-rows-[auto_1fr_auto_auto] overflow-hidden bg-[#12121a]/98 backdrop-blur-xl border-t lg:border-t-0 lg:border-l border-white/[0.06] min-h-0`}>
+        } lg:shrink-0 grid-rows-[auto_minmax(0,1fr)_auto_auto] overflow-hidden bg-[#12121a]/98 backdrop-blur-xl border-t lg:border-t-0 lg:border-l border-white/[0.06] min-h-0`}>
           <nav className="flex overflow-x-auto scrollbar-none snap-x snap-mandatory border-b border-white/[0.06] bg-[#161b26]/60 px-2 py-2 row-start-1 gap-1 sm:grid sm:grid-cols-7 sm:overflow-visible sm:px-2">
             {visibleSidebarTabs.map(({ id, Icon: Ico, label }) => (
               <button
@@ -8719,27 +8725,6 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
           ))}
         </nav>
 
-        {/* Masaüstü: hızlı sekme çubuğu (mockup alt menü) */}
-        <nav
-          className="hidden lg:flex shrink-0 items-center justify-center gap-1 px-4 py-2 border-t border-white/[0.06] bg-[#12121a]/95"
-          aria-label="Hızlı panel geçişi"
-        >
-          {visibleSidebarTabs.map(({ id, Icon: Ico, label }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setSidebarTab(id)}
-              className={`flex flex-col items-center justify-center gap-0.5 min-w-[4.5rem] px-3 py-1.5 rounded-xl text-[10px] font-semibold transition-all ${
-                sidebarTab === id
-                  ? 'text-white bg-indigo-600/25 border border-indigo-500/35'
-                  : 'text-slate-500 hover:text-slate-200 hover:bg-white/[0.04] border border-transparent'
-              }`}
-            >
-              <Ico className="w-4 h-4" />
-              {label}
-            </button>
-          ))}
-        </nav>
       </div>
 
       {/* ── ÇALIŞMAYA KAYDET MODAL ───────────────────────────────────────── */}

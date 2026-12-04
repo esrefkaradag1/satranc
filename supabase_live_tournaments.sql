@@ -77,3 +77,4 @@ RETURNS void LANGUAGE sql AS $$
   WHERE id = p_tournament_id
     AND NOT (COALESCE(participant_ids, '[]'::jsonb) @> to_jsonb(p_student_id));
 $$;
+ALTER TABLE public.tournament_games ADD COLUMN IF NOT EXISTS draw_offer text;

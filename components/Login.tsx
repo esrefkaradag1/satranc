@@ -27,6 +27,25 @@ const PUBLIC_TAB_CONFIG: { id: PublicTab; label: string; desc: string }[] = [
   { id: 'club', label: 'Kulüp', desc: 'Şube ve personel yönetimi' },
 ];
 
+const TAB_ICON: Record<PublicTab, React.ComponentType<{ className?: string }>> = {
+  parent: User,
+  student: GraduationCap,
+  coach: UserCircle,
+  club: Shield,
+};
+
+/** Her giriş türü için net, ayrı yönerge. */
+const TAB_HELP: Partial<Record<PublicTab, { title: string; lines: string[] }>> = {
+  parent: {
+    title: 'Veli girişi',
+    lines: ['Kullanıcı: öğrenci no veya veli telefonu', 'Şifre: veli PIN\'i (yoksa telefonun son 4 hanesi)'],
+  },
+  student: {
+    title: 'Öğrenci girişi',
+    lines: ['Kullanıcı: kullanıcı adı veya öğrenci no', 'Şifre: öğrenciye verilen kendi şifresi'],
+  },
+};
+
 const ADMIN_TAB_META = { id: 'admin' as const, label: 'Yönetim', desc: 'Kurumsal yönetim paneli' };
 
 const THEME: Record<
@@ -403,22 +422,30 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
             </div>
 
             {!adminOnly ? (
-            <div className="flex gap-1.5 overflow-x-auto pb-1 mb-6 scrollbar-none -mx-1 px-1">
-              {PUBLIC_TAB_CONFIG.map(({ id, label }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => {
-                    setTab(id);
-                    clearErrors();
-                  }}
-                  className={`shrink-0 px-4 py-2 rounded-xl text-xs font-bold transition-all duration-300 ${
-                    tab === id ? THEME[id].tabActive : 'text-slate-500 hover:text-slate-300 hover:bg-white/[0.04]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-6">
+              {PUBLIC_TAB_CONFIG.map(({ id, label }) => {
+                const Icon = TAB_ICON[id];
+                const active = tab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      setTab(id);
+                      clearErrors();
+                    }}
+                    aria-pressed={active}
+                    className={`flex flex-col items-center justify-center gap-1.5 px-2 py-3 rounded-xl border text-xs font-bold transition-all duration-300 ${
+                      active
+                        ? `${THEME[id].tabActive} border-white/25 shadow-lg scale-[1.03]`
+                        : 'border-white/[0.08] bg-white/[0.03] text-slate-400 hover:text-white hover:bg-white/[0.07]'
+                    }`}
+                  >
+                    <Icon className="w-5 h-5" />
+                    {label}
+                  </button>
+                );
+              })}
             </div>
             ) : null}
 
@@ -428,6 +455,14 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
               style={{ boxShadow: `0 24px 80px -20px ${theme.glow}, inset 0 1px 0 rgba(255,255,255,0.06)` }}
             >
               <div className="h-0.5 w-full transition-all duration-500" style={{ background: `linear-gradient(90deg, transparent, ${theme.accent}, transparent)` }} />
+              {!adminOnly && TAB_HELP[tab as PublicTab] ? (
+                <div className="mx-6 sm:mx-8 mt-6 rounded-xl border border-white/10 bg-white/[0.05] px-4 py-3">
+                  <p className="text-sm font-black text-white">{TAB_HELP[tab as PublicTab]!.title}</p>
+                  {TAB_HELP[tab as PublicTab]!.lines.map((l) => (
+                    <p key={l} className="text-xs text-slate-300 mt-1 leading-snug">{l}</p>
+                  ))}
+                </div>
+              ) : null}
 
               {tab === 'parent' && (
                 <form onSubmit={handleParentSubmit} className="p-6 sm:p-8 space-y-5">
@@ -439,7 +474,7 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
                     </div>
                   </div>
                   <div>
-                    <label className={labelCls}>PIN veya telefon son 4 hane</label>
+                    <label className={labelCls}>Veli PIN'i (veya telefon son 4 hane)</label>
                     <div className={inputWrap}>
                       <div className={iconSlot}><Lock className="w-4 h-4" /></div>
                       <input type="password" value={parentPin} onChange={(e) => setParentPin(e.target.value)} placeholder="••••" className={inputInner} autoComplete="current-password" />
@@ -453,14 +488,14 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
               {tab === 'student' && (
                 <form onSubmit={handleStudentSubmit} className="p-6 sm:p-8 space-y-5">
                   <div>
-                    <label className={labelCls}>Kullanıcı adı, öğrenci no veya telefon</label>
+                    <label className={labelCls}>Kullanıcı adı veya öğrenci no</label>
                     <div className={inputWrap}>
                       <div className={iconSlot}><UserCircle className="w-4 h-4" /></div>
                       <input type="text" value={studentIdOrPhone} onChange={(e) => setStudentIdOrPhone(e.target.value)} placeholder="Giriş bilgisi" className={inputInner} autoComplete="username" />
                     </div>
                   </div>
                   <div>
-                    <label className={labelCls}>Şifre veya PIN</label>
+                    <label className={labelCls}>Öğrenci şifresi</label>
                     <div className={inputWrap}>
                       <div className={iconSlot}><Lock className="w-4 h-4" /></div>
                       <input type="password" value={studentPin} onChange={(e) => setStudentPin(e.target.value)} placeholder="••••" className={inputInner} autoComplete="current-password" />
@@ -546,7 +581,7 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
             ) : (
             <p className="text-center text-slate-600 text-[11px] mt-6 leading-relaxed max-w-sm mx-auto space-y-2">
               <span className="block">
-                Öğrenci girişi: kullanıcı adı, öğrenci no veya veli telefonu + PIN ile yapılabilir.
+                Veli ve öğrenci hesapları ayrıdır: doğru sekmeyi seçerek kendi bilgilerinizle giriş yapın.
               </span>
               <a
                 href="#/"

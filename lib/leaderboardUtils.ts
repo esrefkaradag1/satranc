@@ -42,8 +42,10 @@ export function getPeriodBounds(period: LeaderboardPeriod, ref = new Date()): Pe
     const diff = day === 0 ? 6 : day - 1;
     start.setDate(start.getDate() - diff);
     start.setHours(0, 0, 0, 0);
+    // Hafta, önceki aya taşıyorsa (ayın ilk haftası) ay başından başlar: haftalık = aylık olur.
+    const monthStart = new Date(ref.getFullYear(), ref.getMonth(), 1, 0, 0, 0, 0);
     return {
-      startMs: start.getTime(),
+      startMs: Math.max(start.getTime(), monthStart.getTime()),
       endMs: end.getTime(),
       label: 'Bu hafta',
     };

@@ -66,6 +66,7 @@ import { StudyBoardSettingsPanel } from './study/StudyBoardSettingsPanel';
 import { computeThreatOverlay } from '../lib/chessThreats';
 import { ResponsiveTable } from './ui/ResponsiveTable';
 import { coachIdFromMemberId, isCoachMemberId, resolveStudyMembers, toCoachMemberId } from '../lib/studyMemberUtils';
+import { promo, usePromotionPicker } from '../lib/promotion';
 import { fetchStudentActivityAuto, fetchStudentLivePlatformStatus } from '../services/externalGameShareClient';
 
 const OFF_EVAL_BAR: EvalBarDisplay = { whitePercent: 50, label: '—', winningChances: 0, pending: false };
@@ -161,6 +162,7 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
   previewStudyId = null,
   onExitPreview,
 }) => {
+  const { guard: promoGuard, element: promoElement } = usePromotionPicker();
   const { students, coaches, auth, confirmDialog } = useApp();
   const [studies, setStudies] = useState<Study[]>([]);
   const deletedIdsRef = useRef<Set<string>>(new Set());
@@ -1837,7 +1839,7 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
     };
   }, [isLiveAnalysis, vsComputer, effectiveStudentTurnCode, studyBoardFen, laReplyThinking, pushLiveSessionMove, liveSessionMoves.length, getBestMoveWithTimeout]);
 
-  const handlePieceDrop = useCallback(({ sourceSquare, targetSquare, piece }: { piece?: any; sourceSquare: string; targetSquare: string | null }) => {
+  const handlePieceDrop = useCallback(function self({ sourceSquare, targetSquare, piece }: { piece?: any; sourceSquare: string; targetSquare: string | null }): boolean {
     if (!sourceSquare || !targetSquare) return false;
     if (sourceSquare === targetSquare) return false;
     if (!effectiveChapter) return false;
@@ -1867,9 +1869,10 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
       const beforeFen = studyBoardFen;
       const now = Date.now();
       const thinkMs = Math.max(0, now - lastActionMs);
+      if (promoGuard(beforeFen, sourceSquare, targetSquare, () => { self({ sourceSquare, targetSquare, piece }); })) return false;
       try {
         const game = makeBuilderGame(beforeFen);
-        const result = game.move({ from: sourceSquare as any, to: targetSquare as any, promotion: 'q' });
+        const result = game.move({ from: sourceSquare as any, to: targetSquare as any, promotion: promo() });
         if (!result) { showFeedback('wrong'); return false; }
         setLastActionMs(now);
         void estimateMoveQuality(beforeFen, result.san);
@@ -1907,6 +1910,7 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
 
       const expectedSan = chapterMovesForUi[currentMoveIndex] ?? '';
       
+      if (promoGuard(playFen, sourceSquare, targetSquare, () => { self({ sourceSquare, targetSquare, piece }); })) return false;
       try {
         const match = dropMatchesSolutionMove(playFen, sourceSquare, targetSquare, expectedSan);
         if (!match.ok) {
@@ -1918,7 +1922,7 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
             const attempted = makeBuilderGame(playFen).move({
               from: sourceSquare as any,
               to: targetSquare as any,
-              promotion: 'q',
+              promotion: promo(),
             });
             if (attempted?.san) attemptedSan = attempted.san;
           } catch { /* yasal olmayan deneme — kare çifti kalsın */ }
@@ -1953,7 +1957,7 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
         }
 
         const game = makeBuilderGame(playFen);
-        const result = game.move({ from: sourceSquare as any, to: targetSquare as any, promotion: 'q' });
+        const result = game.move({ from: sourceSquare as any, to: targetSquare as any, promotion: promo() });
         if (!result) { showFeedback('wrong'); return false; }
         const now = Date.now();
         const thinkMs = Math.max(0, now - lastActionMs);
@@ -2027,9 +2031,10 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
         return false;
       }
     }
+    if (promoGuard(studyBoardFen, sourceSquare, targetSquare, () => { self({ sourceSquare, targetSquare, piece }); })) return false;
     try {
       const game = makeBuilderGame(studyBoardFen);
-      const result = game.move({ from: sourceSquare as any, to: targetSquare as any, promotion: 'q' });
+      const result = game.move({ from: sourceSquare as any, to: targetSquare as any, promotion: promo() });
       if (!result) return false;
       setFreePlayFen(game.fen());
       setLastActionMs(Date.now());
@@ -2037,7 +2042,7 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
     } catch {
       return false;
     }
-  }, [selectedStudy, effectiveChapter, selectedChapter, chapterMovesForUi, currentMoveIndex, totalMoves, isComplete, isInteractive, isLiveAnalysis, showFeedback, recordProgress, effectiveStudentTurnCode, lastActionMs, studentId, studyBoardFen, puzzlePlayFen, estimateMoveQuality, pushLiveSessionMove, progressKey, studentMoveEnabled, puzzlePlayNorm, isInteractivePuzzle, persistChapterPracticeLogs, hideEngineForStudentPuzzle, puzzleBoardInteraction]);
+  }, [selectedStudy, effectiveChapter, selectedChapter, chapterMovesForUi, currentMoveIndex, totalMoves, isComplete, isInteractive, isLiveAnalysis, showFeedback, recordProgress, effectiveStudentTurnCode, lastActionMs, studentId, studyBoardFen, puzzlePlayFen, estimateMoveQuality, pushLiveSessionMove, progressKey, studentMoveEnabled, puzzlePlayNorm, isInteractivePuzzle, persistChapterPracticeLogs, hideEngineForStudentPuzzle, puzzleBoardInteraction, promoGuard]);
   pieceDropRef.current = handlePieceDrop;
 
   const boardFenForInteraction = useMemo(() => {
@@ -2542,13 +2547,14 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
     });
   }, [vcFen, vcHistory, updatePresencePayload, vcHistoriesForPresence, effectiveChapter?.id, selectedChapter?.id]);
 
-  const handleVcDrop = useCallback(({ sourceSquare, targetSquare, piece }: { piece?: any; sourceSquare: string; targetSquare: string | null }) => {
+  const handleVcDrop = useCallback(function self({ sourceSquare, targetSquare, piece }: { piece?: any; sourceSquare: string; targetSquare: string | null }): boolean {
     if (!sourceSquare || !targetSquare) return false;
     if (sourceSquare === targetSquare) return false;
     if (vcThinking) return false;
+    if (promoGuard(vcFen, sourceSquare, targetSquare, () => { self({ sourceSquare, targetSquare, piece }); })) return false;
     const game = makeBuilderGame(vcFen);
     try {
-      const result = game.move({ from: sourceSquare as any, to: targetSquare as any, promotion: 'q' });
+      const result = game.move({ from: sourceSquare as any, to: targetSquare as any, promotion: promo() });
       if (!result) return false;
       const nf = game.fen();
       const now = Date.now();
@@ -2604,7 +2610,7 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
       if (!gameOver) doComputerMove(nf);
       return true;
     } catch { return false; }
-  }, [vcFen, vcHistory, vcThinking, vcManualGameOver, doComputerMove, updatePresencePayload, lastActionMs, selectedStudy?.id, effectiveChapter?.id, selectedChapter?.id, studentId, persistChapterPracticeLogs]);
+  }, [vcFen, vcHistory, vcThinking, vcManualGameOver, doComputerMove, updatePresencePayload, lastActionMs, selectedStudy?.id, effectiveChapter?.id, selectedChapter?.id, studentId, persistChapterPracticeLogs, promoGuard]);
   vcDropRef.current = handleVcDrop;
 
   const canDragStudentPiece = useCallback(({ piece }: { piece?: { pieceType?: string } | string }) => {
@@ -2915,6 +2921,8 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
 
 
   return (
+    <>
+    {promoElement}
     <div className="flex flex-col h-full min-h-0 max-h-[100dvh] bg-[#0b1220] text-slate-200 overflow-hidden font-sans">
       {previewMode && (
         <div className="shrink-0 flex items-center justify-between gap-3 px-3 sm:px-4 py-2 border-b border-teal-500/25 bg-teal-500/10">
@@ -3825,6 +3833,7 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
         hideEngineControls
       />
     </div>
+    </>
   );
 };
 

@@ -36,6 +36,7 @@ import { CHESSBOARD_ANIMATION, CHESSBOARD_NO_NOTATION } from '../lib/chessBoardU
 import { ChessBoardFrame } from './chess/ChessBoardFrame';
 import { isBoardFlipShortcutKey, keyboardTargetAllowsBoardShortcut } from '../lib/boardFlipShortcut';
 import StudentPuzzlePlayModal from './StudentPuzzlePlayModal';
+import { promo, usePromotionPicker } from '../lib/promotion';
 
 /** SAN hamlesini Unicode taş sembollü metne çevirir (♔♕♖♗♘ / ♚♛♜♝♞) */
 function sanToSymbol(san: string): string {
@@ -153,6 +154,7 @@ function validateBoardForSave(fen: string): string | null {
 }
 
 const ChessBoard: React.FC = () => {
+  const { guard: promoGuard, element: promoElement } = usePromotionPicker();
   const { puzzles, addPuzzle, importPuzzles, clearPuzzles, deletePuzzle, scopedStudents: students, scopedHomeworks: homeworks, addHomework, updateHomework, deleteHomework, showToast, confirmDialog } = useApp();
   const [activeTab, setActiveTab] = useState<'editor' | 'puzzles' | 'assign' | 'analysis'>('puzzles');
   
@@ -377,10 +379,11 @@ const ChessBoard: React.FC = () => {
   }, [game, gameInitialFen, activeTab]);
 
   // v5 onPieceDrop: { piece, sourceSquare, targetSquare }
-  const handlePieceDrop = useCallback((args: any) => {
+  const handlePieceDrop = useCallback(function self(args: any): boolean {
     const sourceSquare: string = args.sourceSquare;
     const targetSquare: string | null = args.targetSquare;
     if (tool !== 'cursor' || isThinking || !targetSquare) return false;
+    if (promoGuard(game.fen(), sourceSquare, targetSquare, () => { self(args); })) return false;
     
     if (vsComputer) {
       const playerColor = boardOrientation === 'white' ? 'w' : 'b';
@@ -389,7 +392,7 @@ const ChessBoard: React.FC = () => {
 
     if (puzzlePlayMode === 'solution' && solutionMoves.length > 0) {
       const g = new Chess(game.fen());
-      const res = g.move({ from: sourceSquare, to: targetSquare, promotion: 'q' });
+      const res = g.move({ from: sourceSquare, to: targetSquare, promotion: promo() });
       if (!res) return false;
 
       const expectedIndex = game.history().length;
@@ -398,15 +401,15 @@ const ChessBoard: React.FC = () => {
       
       if (match) {
         setSolutionFeedback({ ok: true, message: 'Doğru hamle!' });
-        return makeAMove({ from: sourceSquare, to: targetSquare, promotion: 'q' });
+        return makeAMove({ from: sourceSquare, to: targetSquare, promotion: promo() });
       } else {
         setSolutionFeedback({ ok: false, message: `Yanlış hamle. Tekrar deneyin.` });
         return false;
       }
     }
 
-    return makeAMove({ from: sourceSquare, to: targetSquare, promotion: "q" });
-  }, [tool, isThinking, vsComputer, boardOrientation, game, makeAMove, puzzlePlayMode, solutionMoves]);
+    return makeAMove({ from: sourceSquare, to: targetSquare, promotion: promo() });
+  }, [tool, isThinking, vsComputer, boardOrientation, game, makeAMove, puzzlePlayMode, solutionMoves, promoGuard]);
 
   /** Editörde boş/eksik pozisyonlar için kopya; skipValidation ile güvenli yükleme */
   const copyGame = useCallback(() => {
@@ -417,7 +420,7 @@ const ChessBoard: React.FC = () => {
     }
   }, [game]);
 
-  const handleClick = useCallback((square: string) => {
+  const handleClick = useCallback(function handleClick(square: string): void {
     if (tool === 'eraser') {
       const copy = copyGame();
       copy.remove(square as Square);
@@ -446,7 +449,8 @@ const ChessBoard: React.FC = () => {
 
     if (!isThinking) {
       if (moveFrom) {
-        const moved = makeAMove({ from: moveFrom, to: square, promotion: "q" });
+        if (promoGuard(game.fen(), moveFrom, square, () => handleClick(square))) return;
+        const moved = makeAMove({ from: moveFrom, to: square, promotion: promo() });
         if (moved) return;
 
         const piece = game.get(square as Square);
@@ -465,7 +469,7 @@ const ChessBoard: React.FC = () => {
         }
       }
     }
-  }, [tool, isThinking, moveFrom, game, vsComputer, makeAMove, getMoveOptions, copyGame]);
+  }, [tool, isThinking, moveFrom, game, vsComputer, makeAMove, getMoveOptions, copyGame, promoGuard]);
 
   const handleSquareClick = useCallback((args: any) => {
     handleClick(args.square);
@@ -1277,6 +1281,7 @@ const ChessBoard: React.FC = () => {
 
   return (
     <>
+    {promoElement}
     <div className="space-y-8 animate-in fade-in duration-700">
       <div className="flex items-center gap-3 mb-6 px-2">
         <div className="bg-indigo-600/20 p-2 rounded-lg text-indigo-400 shadow-inner border border-indigo-500/20"><Grid className="w-6 h-6" /></div>

@@ -34,6 +34,7 @@ import {
   sideToMove, fenToCurrentFen,
 } from '../lib/studyUtils';
 import { parsePgnBlockToChapter } from '../lib/pgnChapterParse';
+import { promo, usePromotionPicker } from '../lib/promotion';
 import { defaultChapterPgnTags, setPgnTagValue, buildStudyBoardPgnDisplay } from '../lib/studyPgnTags';
 import { chapterFromParsedPgnBlock, splitLichessStudyPgnBlocks } from '../lib/studyChapterImport';
 import { inferStudyPuzzleSetupPly, normalizeStudyChapterPuzzle } from '../lib/puzzlePlayUtils';
@@ -154,6 +155,7 @@ function shortenStudentStudyTitle(study: Study, studentName: string | null): str
 
 // ── Main component ────────────────────────────────────────────────────────────
 const StudyPage: React.FC = () => {
+  const { guard: promoGuard, element: promoElement } = usePromotionPicker();
   const pickSquare = (arg: unknown): string | null => {
     if (typeof arg === 'string') return arg;
     if (arg && typeof arg === 'object' && 'square' in arg) {
@@ -1625,6 +1627,7 @@ const StudyPage: React.FC = () => {
     if (!selectedStudy) return;
     let fen = DEFAULT_FEN;
     let moves: string[] = [];
+    let pgnExtra: Partial<StudyChapter> = {};
     switch (ncTab) {
       case 'empty':
         break;
@@ -1637,11 +1640,46 @@ const StudyPage: React.FC = () => {
         if (!txt) break;
         const hasMoves = txt.includes('1.') || txt.includes('1 ');
         if (hasMoves) {
+          // Birden fazla oyun/bölüm içeren PGN: hepsi ayrı bölüm olarak eklenir (Toplu PGN ile aynı).
+          const blocks = splitLichessStudyPgnBlocks(txt);
+          if (blocks.length > 1) {
+            const firstNewIdx = selectedStudy.chapters.length;
+            const added: StudyChapter[] = [];
+            blocks.forEach((block, i) => {
+              if (!block.trim()) return;
+              try {
+                const parsedBlock = parsePgnBlockToChapter(block);
+                const base = chapterFromParsedPgnBlock(parsedBlock, `Bölüm ${firstNewIdx + i + 1}`);
+                added.push(migrateChapter({ ...base, id: genId() }));
+              } catch { /* bozuk blok atlanır */ }
+            });
+            if (added.length > 0) {
+              updateAndSaveStudy(selectedStudy.id, s => ({ ...s, chapters: [...s.chapters, ...added] }));
+              setSelectedChapterIndex(firstNewIdx);
+              setCurrentMoveIndex(0);
+              setCurrentVariation(null);
+              setShowNewChapterModal(false);
+              showToast(`${added.length} bölüm eklendi.`, 'success');
+              return;
+            }
+          }
           try {
-            const { startFen, moves: parsedMoves } = parsePgnBlockToMoves(txt);
-            moves = parsedMoves;
-            fen = startFen;
-          } catch {}
+            const parsedOne = parsePgnBlockToChapter(txt);
+            moves = parsedOne.moves;
+            fen = parsedOne.startFen;
+            pgnExtra = {
+              variations: parsedOne.variations,
+              moveComments: parsedOne.moveComments,
+              moveAnnotations: parsedOne.moveAnnotations,
+              seedTree: parsedOne.tree,
+            };
+          } catch {
+            try {
+              const { startFen, moves: parsedMoves } = parsePgnBlockToMoves(txt);
+              moves = parsedMoves;
+              fen = startFen;
+            } catch {}
+          }
         } else {
           fen = txt;
           try { new Chess(fen); } catch { fen = DEFAULT_FEN; }
@@ -1660,6 +1698,7 @@ const StudyPage: React.FC = () => {
       title: ncName || `Bölüm ${selectedStudy.chapters.length + 1}`,
       fen,
       moves,
+      ...pgnExtra,
       orientation: ncOrientation,
       lessonMode,
       interactiveType,
@@ -1956,7 +1995,7 @@ const StudyPage: React.FC = () => {
     if (!selectedChapter) return false;
     try {
       const g = makeBuilderGame(currentFen);
-      const result = g.move({ from: from as any, to: to as any, promotion: 'q' });
+      const result = g.move({ from: from as any, to: to as any, promotion: promo() });
       if (!result) return false;
       const mainLinePos = Math.max(0, currentMoveIndex - 1);
       const existingVars = selectedChapter.variations?.[mainLinePos] ?? [];
@@ -2208,7 +2247,7 @@ const StudyPage: React.FC = () => {
   const canStudyUndo =
     canEditStudy && !practiceMode && !!syncState && syncPathLen > 1;
 
-  const handleSquareClickInner = useCallback((square: string) => {
+  const handleSquareClickInner = useCallback(function self(square: string): void {
     if (!selectedChapter) return;
     const allowBoardMoveInput =
       recording ||
@@ -2223,9 +2262,10 @@ const StudyPage: React.FC = () => {
     }
 
     if (moveFrom) {
+      if (promoGuard(baselineFen, moveFrom, square, () => self(square))) return;
       try {
         const g = makeBuilderGame(baselineFen);
-        const result = g.move({ from: moveFrom as any, to: square as any, promotion: 'q' });
+        const result = g.move({ from: moveFrom as any, to: square as any, promotion: promo() });
         if (result) {
           // Unified sync logic: just send the move, the hook handles everything else
           // Unified sync logic: just send the move, the hook handles everything else (Lichess principles)
@@ -2272,9 +2312,9 @@ const StudyPage: React.FC = () => {
     const hasMoves = getMoveOptions(square);
     setMoveFrom(hasMoves ? square : null);
     if (!hasMoves) setOptionSquares({});
-  }, [recording, moveFrom, boardDisplayFen, selectedChapter, selectedChapterIndex, canRecordMove, isInVariation, currentVariation, currentMoveIndex, updateChapterAtIndex, getMoveOptions, recordVariation, appendToCurrentVariation, isRecordedMoveStrongEnough, syncState, makeMove, practiceMode, canEditStudy, ncMode]);
+  }, [recording, moveFrom, boardDisplayFen, selectedChapter, selectedChapterIndex, canRecordMove, isInVariation, currentVariation, currentMoveIndex, updateChapterAtIndex, getMoveOptions, recordVariation, appendToCurrentVariation, isRecordedMoveStrongEnough, syncState, makeMove, practiceMode, canEditStudy, ncMode, promoGuard]);
 
-  const handlePieceDrop = useCallback(({ sourceSquare, targetSquare, piece }: { piece?: any; sourceSquare: string; targetSquare: string }) => {
+  const handlePieceDrop = useCallback(function self({ sourceSquare, targetSquare, piece }: { piece?: any; sourceSquare: string; targetSquare: string }): boolean {
     console.log('[StudyPage] Piece drop:', sourceSquare, targetSquare);
     setIsDraggingPiece(false);
     if (!sourceSquare || !targetSquare) return false;
@@ -2282,12 +2322,13 @@ const StudyPage: React.FC = () => {
     
     // Use the displayed position as baseline for the move
     const baselineFen = boardDisplayFen;
+    if (promoGuard(baselineFen, sourceSquare, targetSquare, () => { self({ sourceSquare, targetSquare, piece }); })) return false;
     
     try {
       const game = makeBuilderGame(baselineFen);
       let result: { from: string; to: string; san: string; lan?: string } | null = null;
       try {
-        const mv = game.move({ from: sourceSquare as any, to: targetSquare as any, promotion: 'q' });
+        const mv = game.move({ from: sourceSquare as any, to: targetSquare as any, promotion: promo() });
         if (mv) result = mv;
       } catch {
         /* geçersiz hamle / pozisyon */
@@ -2325,7 +2366,7 @@ const StudyPage: React.FC = () => {
       setLastMoveSquares({ [result.from]: { background: 'rgba(255,255,50,0.35)' }, [result.to]: { background: 'rgba(255,255,50,0.35)' } });
       setOptionSquares({}); setMoveFrom(null); return true;
     } catch (e) { console.error('Piece drop error:', e); return false; }
-  }, [selectedStudy, selectedChapter, selectedChapterIndex, boardDisplayFen, recording, canRecordMove, isInVariation, currentVariation, currentMoveIndex, hoverState, updateChapterAtIndex, recordVariation, appendToCurrentVariation, isRecordedMoveStrongEnough, syncState, makeMove, jumpToMoveIndex]);
+  }, [selectedStudy, selectedChapter, selectedChapterIndex, boardDisplayFen, recording, canRecordMove, isInVariation, currentVariation, currentMoveIndex, hoverState, updateChapterAtIndex, recordVariation, appendToCurrentVariation, isRecordedMoveStrongEnough, syncState, makeMove, jumpToMoveIndex, promoGuard]);
 
   const selectMoveForAnnotation = useCallback((ply: number) => {
     if (ply < 0) return;
@@ -2482,7 +2523,7 @@ const StudyPage: React.FC = () => {
     [boardSettings.showThreats, boardDisplayFen],
   );
 
-  const handlePracticeDrop = useCallback(({ sourceSquare, targetSquare, piece }: { piece?: any; sourceSquare: string; targetSquare: string }) => {
+  const handlePracticeDrop = useCallback(function self({ sourceSquare, targetSquare, piece }: { piece?: any; sourceSquare: string; targetSquare: string }): boolean {
     console.log('[StudyPage] Practice drop:', sourceSquare, targetSquare);
     if (!sourceSquare || !targetSquare) return false;
     if (!selectedChapter || recording || !practiceMode || isInVariation) return false;
@@ -2491,8 +2532,9 @@ const StudyPage: React.FC = () => {
     const thinkMs = Math.max(0, now - lastMoveActionAtMs);
     try {
       const baseline = practiceActiveFen ?? effectiveFen;
+      if (promoGuard(baseline, sourceSquare, targetSquare, () => { self({ sourceSquare, targetSquare, piece }); })) return false;
       const g = makeBuilderGame(baseline);
-      const mv = g.move({ from: sourceSquare as any, to: targetSquare as any, promotion: 'q' });
+      const mv = g.move({ from: sourceSquare as any, to: targetSquare as any, promotion: promo() });
       if (!mv) return false;
 
       const isCorrect = expectedSan ? (mv.san === expectedSan || mv.lan === expectedSan) : true;
@@ -2540,7 +2582,7 @@ const StudyPage: React.FC = () => {
         return false;
       }
     } catch { setPracticeFeedback('wrong'); return false; }
-  }, [selectedChapter, chapterMovesForUi, recording, practiceMode, isInVariation, currentMoveIndex, effectiveFen, practiceActiveFen, practicePly, lastMoveActionAtMs, currentUserName, auth, selectedStudy, moveAnalysisEntries.length, updateAndSaveStudy]);
+  }, [selectedChapter, chapterMovesForUi, recording, practiceMode, isInVariation, currentMoveIndex, effectiveFen, practiceActiveFen, practicePly, lastMoveActionAtMs, currentUserName, auth, selectedStudy, moveAnalysisEntries.length, updateAndSaveStudy, promoGuard]);
 
   const flipBoard = useCallback(() => {
     if (!selectedChapter) return;
@@ -3964,6 +4006,8 @@ const StudyPage: React.FC = () => {
   const activeStudy = selectedStudy;
 
   return (
+    <>
+    {promoElement}
     <div className="flex flex-col h-full min-h-0 max-h-[100dvh] bg-[#0a0f1e] text-slate-300 overflow-hidden font-sans selection:bg-indigo-500/30 selection:text-indigo-200">
 
       <header className="shrink-0 flex items-center gap-3 px-3 sm:px-4 py-2.5 border-b border-white/5 bg-[#0f172a]/95 backdrop-blur-xl z-50">
@@ -6192,6 +6236,7 @@ const StudyPage: React.FC = () => {
         onToggle={toggleBoardSetting}
       />
     </div>
+    </>
   );
 };
 

@@ -1,6 +1,7 @@
 import { Chess, type Square } from 'chess.js';
 import type { Puzzle, HomeworkAssignment } from '../types';
 import type { StudyChapter } from './studyTypes';
+import { promo } from './promotion';
 import { mainlineSansFromTree } from './studySync/moveList';
 
 const DEFAULT_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -910,7 +911,7 @@ export function applySolutionMoveOnGame(
   const sq = resolveExpectedMoveSquares(game.fen(), moveStr);
   if (!sq) return null;
   try {
-    return game.move({ from: sq.from, to: sq.to, promotion: 'q' });
+    return game.move({ from: sq.from, to: sq.to, promotion: promo() });
   } catch {
     return null;
   }
@@ -930,10 +931,14 @@ export function dropMatchesSolutionMove(
 ): { ok: boolean; san?: string } {
   try {
     const g = new Chess(fen);
-    const res = g.move({ from, to, promotion: 'q' });
+    const res = g.move({ from, to, promotion: promo() });
     if (!res) return { ok: false };
 
     const exp = expectedMove.trim();
+    // Terfi taşı çözümle uyuşmalı (örn. e7e8n yerine vezir seçildiyse yanlış).
+    const expPromo = exp.match(/^[a-h][1-8][a-h][1-8]([qrbn])$/i)?.[1]?.toLowerCase()
+      ?? exp.match(/=([QRBN])/i)?.[1]?.toLowerCase();
+    if (res.promotion && expPromo && res.promotion !== expPromo) return { ok: false };
     if (res.san === exp || res.lan === exp) return { ok: true, san: res.san };
 
     const uciFromTo = `${res.from}${res.to}`.toLowerCase();

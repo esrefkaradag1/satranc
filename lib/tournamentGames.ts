@@ -27,6 +27,8 @@ export interface TournamentGame {
   whiteTimeMs: number;
   blackTimeMs: number;
   turnStartedAt: string | null;
+  /** Beraberlik teklifi: "white@12" (teklif eden@hamle sayısı) veya "declined:white@12". Hamle oynanınca kendiliğinden geçersizleşir. */
+  drawOffer?: string | null;
   startedAt: string;
   finishedAt: string | null;
 }
@@ -49,6 +51,7 @@ function rowToGame(row: any): TournamentGame {
     whiteTimeMs: row.white_time_ms ?? 0,
     blackTimeMs: row.black_time_ms ?? 0,
     turnStartedAt: row.turn_started_at ?? null,
+    drawOffer: row.draw_offer ?? null,
     startedAt: row.started_at ?? new Date().toISOString(),
     finishedAt: row.finished_at ?? null,
   };
@@ -206,6 +209,14 @@ export async function pushTournamentGameMove(args: {
     .eq('id', args.gameId)
     .eq('status', 'active');
   if (error) console.warn('[TournamentGames] pushTournamentGameMove error:', error.message);
+}
+
+/** Beraberlik teklifini DB'ye yazar (rakibe anlık ulaşsın diye; yedek olarak broadcast de kullanılır). */
+export async function setTournamentGameDrawOffer(gameId: string, value: string | null): Promise<void> {
+  if (!isSupabaseBackend()) return;
+  const client = getServiceSupabase() ?? supabase;
+  const { error } = await client.from(TABLE).update({ draw_offer: value }).eq('id', gameId).eq('status', 'active');
+  if (error) console.warn('[TournamentGames] setTournamentGameDrawOffer error:', error.message);
 }
 
 /**

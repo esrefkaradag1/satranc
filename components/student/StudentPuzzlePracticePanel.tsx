@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import {
   CheckCircle2,
@@ -43,6 +43,81 @@ const BOARD_PREVIEW_OPTS = (fen: string, orientation: 'white' | 'black') => ({
   showNotation: false,
 });
 
+const PuzzlePreviewCard = memo(function PuzzlePreviewCard({
+  puzzle,
+  done,
+  readOnly,
+  onOpen,
+}: {
+  puzzle: Puzzle;
+  done: boolean;
+  readOnly: boolean;
+  onOpen: (p: Puzzle) => void;
+}) {
+  const preview = useMemo(() => puzzlePlayPreviewState(puzzle), [puzzle]);
+  const rating = useMemo(() => estimatePuzzleRating(puzzle), [puzzle]);
+  const boardOptions = useMemo(
+    () => BOARD_PREVIEW_OPTS(preview.fen, preview.orientation),
+    [preview.fen, preview.orientation],
+  );
+  return (
+    <div
+      className="bg-slate-900/70 rounded-xl border border-white/5 flex flex-col overflow-hidden shadow-lg group hover:border-indigo-500/30 transition-colors"
+      style={{ contentVisibility: 'auto', containIntrinsicSize: '220px' }}
+    >
+      <div className="relative aspect-square bg-slate-800/50">
+        {puzzle.imageData ? (
+          <img src={puzzle.imageData} alt={puzzle.title} className="w-full h-full object-contain" loading="lazy" />
+        ) : (
+          <ChessBoardFrame hideCoordinates boardOrientation={preview.orientation}>
+            <Chessboard options={boardOptions} />
+          </ChessBoardFrame>
+        )}
+        {!readOnly ? (
+          <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => onOpen(puzzle)}
+              className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[11px] font-black uppercase tracking-wider shadow-xl"
+            >
+              Oyna
+            </button>
+          </div>
+        ) : null}
+        {done ? (
+          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-emerald-500/90 text-[9px] font-black text-white uppercase">
+            Çözüldü
+          </span>
+        ) : null}
+      </div>
+      <div className="p-2.5 sm:p-3 flex-1 flex flex-col gap-2">
+        <h4 className="text-xs font-bold text-white truncate" title={puzzle.title}>
+          {puzzle.title}
+        </h4>
+        <div className="flex flex-wrap gap-1 mt-auto">
+          <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 text-[9px] font-black tabular-nums">
+            ~{rating}
+          </span>
+          <span className="px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[9px] font-bold">
+            {puzzle.points}p
+          </span>
+          <span
+            className={`px-2 py-0.5 rounded-md text-[9px] font-bold ${
+              puzzle.difficulty === 'Kolay'
+                ? 'bg-emerald-500/15 text-emerald-400'
+                : puzzle.difficulty === 'Orta'
+                  ? 'bg-amber-500/15 text-amber-400'
+                  : 'bg-rose-500/15 text-rose-400'
+            }`}
+          >
+            {puzzle.difficulty}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+});
+
 export function StudentPuzzlePracticePanel({ student, pool, viewAs = 'student' }: Props) {
   const studentId = student.id;
   const [practice, setPractice] = useState<StudentPuzzlePracticeState>(() =>
@@ -68,6 +143,9 @@ export function StudentPuzzlePracticePanel({ student, pool, viewAs = 'student' }
     () => listPuzzlesForPractice(pool, practice.rating, 60),
     [pool, practice.rating],
   );
+
+  const [shownCount, setShownCount] = useState(12);
+  const shownPuzzles = useMemo(() => visiblePuzzles.slice(0, shownCount), [visiblePuzzles, shownCount]);
 
   const accuracy = useMemo(() => {
     const total = practice.solved + practice.failed;
@@ -97,6 +175,14 @@ export function StudentPuzzlePracticePanel({ student, pool, viewAs = 'student' }
     }
     openPuzzle(next);
   }, [pool, practice.rating, practice.recentPuzzleIds, bandCount, openPuzzle]);
+
+  const playingPuzzleId = playing?.puzzle.id ?? null;
+  const nextPuzzle = useMemo(
+    () => (playingPuzzleId
+      ? pickNextPracticePuzzle(pool, practice.rating, [playingPuzzleId, ...practice.recentPuzzleIds])
+      : null),
+    [pool, practice.rating, practice.recentPuzzleIds, playingPuzzleId],
+  );
 
   const handleAttempt = useCallback(
     (record: HomeworkAttemptRecord) => {
@@ -221,69 +307,28 @@ export function StudentPuzzlePracticePanel({ student, pool, viewAs = 'student' }
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
-            {visiblePuzzles.map((puzzle) => {
-              const preview = puzzlePlayPreviewState(puzzle);
-              const rating = estimatePuzzleRating(puzzle);
-              const done = solvedIds.has(puzzle.id);
-              return (
-                <div
-                  key={puzzle.id}
-                  className="bg-slate-900/70 rounded-xl border border-white/5 flex flex-col overflow-hidden shadow-lg group hover:border-indigo-500/30 transition-colors"
-                >
-                  <div className="relative aspect-square bg-slate-800/50">
-                    {puzzle.imageData ? (
-                      <img src={puzzle.imageData} alt={puzzle.title} className="w-full h-full object-contain" />
-                    ) : (
-                      <ChessBoardFrame hideCoordinates boardOrientation={preview.orientation}>
-                        <Chessboard options={BOARD_PREVIEW_OPTS(preview.fen, preview.orientation)} />
-                      </ChessBoardFrame>
-                    )}
-                    {!readOnly ? (
-                      <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex items-center justify-center">
-                        <button
-                          type="button"
-                          onClick={() => openPuzzle(puzzle)}
-                          className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[11px] font-black uppercase tracking-wider shadow-xl"
-                        >
-                          Oyna
-                        </button>
-                      </div>
-                    ) : null}
-                    {done ? (
-                      <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-emerald-500/90 text-[9px] font-black text-white uppercase">
-                        Çözüldü
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="p-2.5 sm:p-3 flex-1 flex flex-col gap-2">
-                    <h4 className="text-xs font-bold text-white truncate" title={puzzle.title}>
-                      {puzzle.title}
-                    </h4>
-                    <div className="flex flex-wrap gap-1 mt-auto">
-                      <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 text-[9px] font-black tabular-nums">
-                        ~{rating}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[9px] font-bold">
-                        {puzzle.points}p
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[9px] font-bold ${
-                          puzzle.difficulty === 'Kolay'
-                            ? 'bg-emerald-500/15 text-emerald-400'
-                            : puzzle.difficulty === 'Orta'
-                              ? 'bg-amber-500/15 text-amber-400'
-                              : 'bg-rose-500/15 text-rose-400'
-                        }`}
-                      >
-                        {puzzle.difficulty}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+            {shownPuzzles.map((puzzle) => (
+              <PuzzlePreviewCard
+                key={puzzle.id}
+                puzzle={puzzle}
+                done={solvedIds.has(puzzle.id)}
+                readOnly={readOnly}
+                onOpen={openPuzzle}
+              />
+            ))}
           </div>
         )}
+        {visiblePuzzles.length > shownCount ? (
+          <div className="mt-4 text-center">
+            <button
+              type="button"
+              onClick={() => setShownCount((n) => n + 12)}
+              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-white/10"
+            >
+              Daha fazla göster ({visiblePuzzles.length - shownCount})
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {recentHistory.length > 0 ? (
@@ -321,11 +366,7 @@ export function StudentPuzzlePracticePanel({ student, pool, viewAs = 'student' }
           studentId={studentId}
           onClose={() => setPlaying(null)}
           onAttemptRecord={handleAttempt}
-          nextPuzzle={pickNextPracticePuzzle(
-            pool,
-            practice.rating,
-            [playing.puzzle.id, ...practice.recentPuzzleIds],
-          )}
+          nextPuzzle={nextPuzzle}
           onPlayNext={(puzzle) => setPlaying({ puzzle, openKey: `${puzzle.id}-${Date.now()}` })}
         />
       ) : null}

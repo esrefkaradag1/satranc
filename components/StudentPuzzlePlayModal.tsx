@@ -2,6 +2,7 @@ import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom';
 import { Chessboard } from 'react-chessboard';
 import { useClickToMove } from '../hooks/useClickToMove';
+import { promo, usePromotionPicker } from '../lib/promotion';
 import { CHESSBOARD_ANIMATION, CHESSBOARD_NO_NOTATION, chessboardDomId } from '../lib/chessBoardUi';
 import { ChessBoardFrame } from './chess/ChessBoardFrame';
 import { isBoardFlipShortcutKey, keyboardTargetAllowsBoardShortcut } from '../lib/boardFlipShortcut';
@@ -73,6 +74,7 @@ function fenPositionsEqual(a: string, b: string): boolean {
 const StudentPuzzlePlayModal: React.FC<StudentPuzzlePlayModalProps> = ({
   puzzle, onClose, homeworkId, studentId, onAttemptRecord, nextPuzzle, onPlayNext,
 }) => {
+  const { guard: promoGuard, element: promoElement } = usePromotionPicker();
   const puzzleResetKey = useMemo(
     () => `${puzzle.id}|${puzzle.fen ?? ''}|${(puzzle.solution ?? []).join(',')}`,
     [puzzle.id, puzzle.fen, puzzle.solution],
@@ -404,7 +406,7 @@ const StudentPuzzlePlayModal: React.FC<StudentPuzzlePlayModalProps> = ({
         const wrongCopy = makeGameFromFen(game.fen());
         let wrongMove: ReturnType<typeof wrongCopy.move> | null = null;
         try {
-          wrongMove = wrongCopy.move({ from: sourceSquare, to: targetSquare, promotion: 'q' });
+          wrongMove = wrongCopy.move({ from: sourceSquare, to: targetSquare, promotion: promo() });
         } catch {
           wrongMove = null;
         }
@@ -431,7 +433,7 @@ const StudentPuzzlePlayModal: React.FC<StudentPuzzlePlayModalProps> = ({
       }
 
       const played = applyPuzzleMove(copy, expectedMove)
-        ?? copy.move({ from: sourceSquare, to: targetSquare, promotion: 'q' });
+        ?? copy.move({ from: sourceSquare, to: targetSquare, promotion: promo() });
       if (!played) {
         setStatus('wrong');
         reportAttempt(false, game.fen());
@@ -449,8 +451,9 @@ const StudentPuzzlePlayModal: React.FC<StudentPuzzlePlayModalProps> = ({
   );
 
   const handleDrop = useCallback(
-    (args: { sourceSquare: string; targetSquare: string }) => {
+    function self(args: { sourceSquare: string; targetSquare: string }): boolean {
       try {
+        if (promoGuard(game.fen(), args.sourceSquare, args.targetSquare, () => { self(args); })) return false;
         return onPieceDrop(args.sourceSquare, args.targetSquare);
       } catch {
         setStatus('wrong');
@@ -458,7 +461,7 @@ const StudentPuzzlePlayModal: React.FC<StudentPuzzlePlayModalProps> = ({
         return false;
       }
     },
-    [onPieceDrop, reportAttempt]
+    [onPieceDrop, reportAttempt, promoGuard, game]
   );
 
   useEffect(() => {
@@ -537,6 +540,8 @@ const StudentPuzzlePlayModal: React.FC<StudentPuzzlePlayModalProps> = ({
   const primaryBtn = 'flex-1 min-w-[8rem] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm transition-all';
 
   return createPortal(
+    <>
+    {promoElement}
     <div className="modal-overlay z-[100] sm:!items-center sm:!justify-center sm:!p-6" onClick={handleClose}>
       {showSuccessToast && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[101] flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm shadow-lg border border-emerald-500/50 animate-in fade-in slide-in-from-top-2 duration-300">
@@ -753,7 +758,8 @@ const StudentPuzzlePlayModal: React.FC<StudentPuzzlePlayModalProps> = ({
           </div>
         </div>
       </div>
-    </div>,
+    </div>
+    </>,
     document.body,
   );
 };

@@ -231,17 +231,11 @@ function resolveVariationParentId(
   tokens: PgnToken[],
   pos: { i: number },
 ): NodeId {
-  let peek = pos.i;
-  while (peek < tokens.length && (tokens[peek].type === 'comment' || tokens[peek].type === 'nag')) peek++;
-  const mn = tokens[peek];
-  if (mn?.type === 'moveNumber') {
-    const raw = mn.value;
-    const num = parseInt(raw.split(/[.\s]/)[0] ?? '1', 10) || 1;
-    const isBlackOnly = raw.includes('...');
-    if (num === 1 && !isBlackOnly) return tree.rootId;
-    if (num === 1 && isBlackOnly) return tree.nodes[lastNodeId]?.parentId ?? tree.rootId;
-    return lastNodeId;
-  }
+  // PGN'de parantez içi varyasyon, hemen önceki hamlenin ALTERNATİFİDİR: o hamlenin oynandığı
+  // konumdan (önceki düğümden) dallanır. Hamle numarasına bakılmaz — eskiden 2. hamleden sonraki
+  // varyasyonlar yanlış düğüme bağlanıp kayboluyordu.
+  void tokens;
+  void pos;
   return tree.nodes[lastNodeId]?.parentId ?? tree.rootId;
 }
 

@@ -117,6 +117,8 @@ import { attendanceEditBridgePayloadFromRecord, saveAttendanceEditBridge } from 
 import { writePanelHash } from '../lib/panelRouting';
 import { buildPrivateLessonUsageById, findPreviousPrivateLessonSale, getPreviousPrivateLessonRemaining } from '../lib/privateLessonUsage';
 import { UkdFideRatingsPanel } from './student/UkdFideRatingsPanel';
+import { parentLoginSecret, studentLoginSecret } from '../lib/parentDirectory';
+import { StudentCoachAiReports } from './analysis/StudentCoachAiReports';
 
 import { REMINDER_DAY_OPTIONS, DEFAULT_REMINDER_DAY } from '../lib/reminderDays';
 import {
@@ -991,6 +993,7 @@ const StudentDetail: React.FC<{
   } = useApp();
   /** Aidat/borç/ödeme geçmişi finans izniyle görünür — kasa izni olmayan antrenör göremez. */
   const canSeeDues = hasAuthPermission('finance');
+  const [showLoginSecrets, setShowLoginSecrets] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showDuesModal, setShowDuesModal] = useState(false);
   const [showSaleModal, setShowSaleModal] = useState(false);
@@ -3035,6 +3038,8 @@ return (
 )}
 </div>
 
+<StudentCoachAiReports studentId={student.id} />
+
 <div className="rounded-2xl bg-slate-800/40 backdrop-blur-xl border border-white/[0.06] shadow-xl overflow-hidden">
 <div className="px-6 py-4 border-b border-slate-700/60 flex items-center gap-2">
 <Sparkles className="w-5 h-5 text-violet-500" />
@@ -3218,24 +3223,69 @@ className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-violet-600 h
        accent="violet"
        onEdit={() => setShowEditModal(true)}
      >
-       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-         <InfoField label="Baba Adı" value={student.fatherName || student.parentName || '—'} />
-         <InfoField label="Baba Tel" value={formatPhone(student.fatherPhone || student.parentPhone)} icon={<Phone className="w-3 h-3" />} />
-         <InfoField label="Baba Mesleği" value={student.fatherJob || student.parentJob || '—'} />
-         <InfoField label="Anne Adı" value={student.motherName || '—'} />
-         <InfoField label="Anne Tel" value={formatPhone(student.motherPhone)} icon={<Phone className="w-3 h-3" />} />
-         <InfoField label="Anne Mesleği" value={student.motherJob || '—'} />
-         <InfoField
-           label="WhatsApp hedefi"
-           value={
-             student.whatsappNotifyTarget === 'mother'
-               ? 'Anne'
-               : student.whatsappNotifyTarget === 'both'
-                 ? 'Baba + Anne'
-                 : 'Baba'
-           }
-           icon={<Phone className="w-3 h-3" />}
-         />
+       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
+         <div className="space-y-3">
+           <div className="text-[10px] font-black uppercase tracking-widest text-violet-300/80 px-1">Baba</div>
+           <InfoField label="Ad Soyad" value={student.fatherName || student.parentName || '—'} />
+           <InfoField label="Telefon" value={formatPhone(student.fatherPhone || student.parentPhone)} icon={<Phone className="w-3 h-3" />} />
+           <InfoField label="Meslek" value={student.fatherJob || student.parentJob || '—'} />
+         </div>
+         <div className="space-y-3">
+           <div className="text-[10px] font-black uppercase tracking-widest text-violet-300/80 px-1">Anne</div>
+           <InfoField label="Ad Soyad" value={student.motherName || '—'} />
+           <InfoField label="Telefon" value={formatPhone(student.motherPhone)} icon={<Phone className="w-3 h-3" />} />
+           <InfoField label="Meslek" value={student.motherJob || '—'} />
+         </div>
+         <div className="sm:col-span-2">
+           <InfoField
+             label="WhatsApp hedefi"
+             value={
+               student.whatsappNotifyTarget === 'mother'
+                 ? 'Anne'
+                 : student.whatsappNotifyTarget === 'both'
+                   ? 'Baba + Anne'
+                   : 'Baba'
+             }
+             icon={<Phone className="w-3 h-3" />}
+           />
+         </div>
+       </div>
+       <div className="mt-4 rounded-xl border border-white/[0.06] bg-black/20 p-3">
+         <div className="flex items-center justify-between mb-2">
+           <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Giriş bilgileri (ayrı hesaplar)</div>
+           <button
+             type="button"
+             onClick={() => setShowLoginSecrets((v) => !v)}
+             className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-white"
+           >
+             {showLoginSecrets ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+             {showLoginSecrets ? 'Gizle' : 'Göster'}
+           </button>
+         </div>
+         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+           <div className="rounded-lg border border-violet-500/25 bg-violet-500/10 p-3">
+             <div className="text-[11px] font-black text-violet-200 mb-1.5">Veli Girişi</div>
+             <div className="text-[11px] text-slate-400">Kullanıcı: öğrenci no / veli telefonu</div>
+             <div className="text-[11px] text-slate-400 mt-0.5">
+               PIN:{' '}
+               <span className="font-mono font-bold text-amber-100">
+                 {showLoginSecrets ? (parentLoginSecret(student).pin || '—') : '••••'}
+               </span>
+               {parentLoginSecret(student).fallback && parentLoginSecret(student).pin ? <span className="text-slate-500"> (telefon son 4)</span> : null}
+             </div>
+           </div>
+           <div className="rounded-lg border border-indigo-500/25 bg-indigo-500/10 p-3">
+             <div className="text-[11px] font-black text-indigo-200 mb-1.5">Öğrenci Girişi</div>
+             <div className="text-[11px] text-slate-400">Kullanıcı: <span className="font-mono text-slate-200">{student.username || (student.studentNo ? String(student.studentNo) : '—')}</span></div>
+             <div className="text-[11px] text-slate-400 mt-0.5">
+               Şifre:{' '}
+               <span className="font-mono font-bold text-amber-100">
+                 {showLoginSecrets ? (studentLoginSecret(student) || 'tanımlı değil') : '••••'}
+               </span>
+             </div>
+           </div>
+         </div>
+         <p className="mt-2 text-[10px] text-slate-500 leading-snug">Öğrenciye şifre tanımlıysa öğrenci paneline yalnızca o şifreyle girilir; veli PIN'i öğrenci paneli için geçmez. Veli paneline öğrenci şifresiyle girilemez.</p>
        </div>
        <div className="mt-4">
          <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2">Mesaj telefonları</div>

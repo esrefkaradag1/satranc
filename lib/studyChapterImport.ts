@@ -15,6 +15,10 @@ export function splitLichessStudyPgnBlocks(pgnText: string): string[] {
   if (blocks.length <= 1) {
     blocks = normalized.split(/\n\s*\n(?=\s*\d+\.\s)/);
   }
+  if (blocks.length <= 1) {
+    // Başlıksız, ardışık oyunlar: sonuç işaretinden sonra "1." ile başlayan yeni oyun.
+    blocks = normalized.split(/(?<=(?:\*|1-0|0-1|1\/2-1\/2))[ \t]*\n+\s*(?=1\s*\.(?!\.))/);
+  }
   if (blocks.length <= 1 && normalized.trim()) blocks = [normalized];
   return blocks.map((b) => b.trim()).filter(Boolean);
 }

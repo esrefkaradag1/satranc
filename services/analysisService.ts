@@ -392,7 +392,7 @@ function hardRestartEngine(): void {
   softRestartCount = 0;
   const fenToResume = lastFen;
   resetEngineState();
-  emitError('Motor yeniden başlatılıyor...');
+  log('Motor yeniden başlatılıyor...');
   void initAnalysis().then((ok) => {
     if (ok) {
       emitReady();
@@ -461,7 +461,7 @@ function tryCreate(url: string, timeoutMs = 12000): Promise<Worker> {
 
           if (recoveryRetryCount < MAX_RECOVERY_RETRIES) {
             recoveryRetryCount++;
-            emitError(`Motor çöktü, yeniden başlatılıyor... (${recoveryRetryCount}/${MAX_RECOVERY_RETRIES})`);
+            log(`Motor çöktü, sessizce yeniden başlatılıyor (${recoveryRetryCount}/${MAX_RECOVERY_RETRIES})`);
             const fenToResume = lastFen;
             if (fenToResume) {
               setTimeout(() => {
@@ -623,7 +623,7 @@ export function setEngineOptions(opts: { numPv?: number; threads?: number; hash?
   if (engineChanged) {
     const fenToResume = lastFen;
     resetEngineState();
-    emitError('Motor yeniden başlatılıyor...');
+    log('Motor yeniden başlatılıyor...');
     void initAnalysis().then((ok) => {
       if (ok) {
         emitReady();

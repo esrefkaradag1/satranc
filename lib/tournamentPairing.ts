@@ -697,3 +697,16 @@ export function pairSwissRound(tournament: Tournament, players: PairingPlayer[])
 export function pairNextRound(tournament: Tournament, players: PairingPlayer[]): PairingResult {
   return tournament.format === 'swiss' ? pairSwissRound(tournament, players) : pairArenaRound(tournament, players);
 }
+
+/** Öğrencinin takım savaşındaki takım anahtarı (kulüp / grup / elle kurulan takım). */
+export function battleTeamKey(
+  battle: Tournament['teamBattle'] | undefined,
+  s: { id: string; clubId?: string | null; group?: string | null },
+): string | undefined {
+  if (!battle) return undefined;
+  if (battle.source === 'custom') {
+    return battle.customTeams?.find((c) => c.studentIds.includes(s.id))?.id;
+  }
+  const v = battle.source === 'club' ? s.clubId : s.group;
+  return v ? String(v) : undefined;
+}

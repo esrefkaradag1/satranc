@@ -2,7 +2,7 @@ import type { Tournament, TournamentPairing } from '../types';
 import { getServiceSupabase, isSupabaseBackend, supabase } from '../services/supabase';
 import { dbToTournament } from './tournamentDb';
 import { selectPublicStudentFields } from '../services/studentRows';
-import { pairArenaRound, pairSwissRound, recalcStandings, type PairingPlayer } from './tournamentPairing';
+import { battleTeamKey, pairArenaRound, pairSwissRound, recalcStandings, type PairingPlayer } from './tournamentPairing';
 import { swissRoundIntervalMs } from './tournamentStatus';
 
 export { swissNeedsDirector, swissRoundIntervalMs } from './tournamentStatus';
@@ -103,7 +103,11 @@ async function loadPlayers(t: Tournament): Promise<PairingPlayer[]> {
   return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
     id: String(r.id),
     rating: Number(r.elo) || 0,
-    team: source === 'club' ? (r.club_id != null ? String(r.club_id) : undefined) : (r.group_name != null ? String(r.group_name) : undefined),
+    team: battleTeamKey(t.teamBattle ? { ...t.teamBattle, source } : undefined, {
+      id: String(r.id),
+      clubId: r.club_id != null ? String(r.club_id) : undefined,
+      group: r.group_name != null ? String(r.group_name) : undefined,
+    }),
   }));
 }
 

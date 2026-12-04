@@ -18,6 +18,7 @@ import {
   type ChessDuelloTournament,
 } from '../lib/chessduelloClient';
 import {
+  battleTeamKey,
   freeParticipants,
   pairNextRound,
   rankParticipants,
@@ -117,7 +118,9 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
   const [roundLimit, setRoundLimit] = useState(7);
   const [streakBonus, setStreakBonus] = useState(true);
   const [teamBattleOn, setTeamBattleOn] = useState(false);
-  const [teamBattleSource, setTeamBattleSource] = useState<'club' | 'group'>('group');
+  const [teamBattleSource, setTeamBattleSource] = useState<'club' | 'group' | 'custom'>('group');
+  const [teamBattleCustom, setTeamBattleCustom] = useState<{ id: string; name: string; studentIds: string[] }[]>([]);
+  const [customTeamSearch, setCustomTeamSearch] = useState('');
   const [teamBattleTeamIds, setTeamBattleTeamIds] = useState<string[]>([]);
   const [teamBattleLeaders, setTeamBattleLeaders] = useState(5);
   const [isGlobal, setIsGlobal] = useState(false);
@@ -200,6 +203,7 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
     setTeamBattleOn(false);
     setTeamBattleSource('group');
     setTeamBattleTeamIds([]);
+    setTeamBattleCustom([]);
     setTeamBattleLeaders(5);
     setIsGlobal(false);
   };
@@ -236,6 +240,7 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
     setTeamBattleOn(!!t.teamBattle && (t.isGlobal || t.teamBattle.teamIds.length > 1));
     setTeamBattleSource(t.teamBattle?.source ?? 'group');
     setTeamBattleTeamIds(t.teamBattle?.teamIds ?? []);
+    setTeamBattleCustom(t.teamBattle?.customTeams ?? []);
     setTeamBattleLeaders(t.teamBattle?.nbLeaders ?? 5);
     setShowForm(true);
   };
@@ -251,6 +256,9 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
       setStartAtError('Başlangıç zamanı şu andan ileri bir zaman olmalı.');
       return;
     }
+    const customTeamsValid = teamBattleCustom
+      .map((c) => ({ ...c, name: c.name.trim() || 'Takım' }))
+      .filter((c) => c.studentIds.length > 0);
     const globalMode = editingTournament ? !!editingTournament.isGlobal : (canCreateGlobal && isGlobal);
     const resolvedTimeControl = timeControl === 'custom' ? customTimeControl.trim() : timeControl;
     const effectiveFormat = formatLocked && editingTournament ? editingTournament.format : format;
@@ -267,7 +275,9 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
       teamBattle: effectiveFormat === 'arena' && teamBattleOn && globalMode
         // Genel turnuvada takımlar = katılmayı seçen kulüpler (kulüp katıldıkça otomatik büyür)
         ? { source: 'club' as const, teamIds: editingTournament?.participatingClubIds ?? [], nbLeaders: Math.max(1, teamBattleLeaders) }
-        : effectiveFormat === 'arena' && teamBattleOn && teamBattleTeamIds.length > 1
+        : effectiveFormat === 'arena' && teamBattleOn && teamBattleSource === 'custom' && customTeamsValid.length > 1
+          ? { source: 'custom' as const, teamIds: customTeamsValid.map((c) => c.id), customTeams: customTeamsValid, nbLeaders: Math.max(1, teamBattleLeaders) }
+        : effectiveFormat === 'arena' && teamBattleOn && teamBattleSource !== 'custom' && teamBattleTeamIds.length > 1
           ? { source: teamBattleSource, teamIds: teamBattleTeamIds, nbLeaders: Math.max(1, teamBattleLeaders) }
           : undefined,
     };
@@ -296,7 +306,9 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
       streakBonus: format === 'arena' ? streakBonus : undefined,
       teamBattle: format === 'arena' && teamBattleOn && globalMode
         ? { source: 'club' as const, teamIds: [], nbLeaders: Math.max(1, teamBattleLeaders) }
-        : format === 'arena' && teamBattleOn && teamBattleTeamIds.length > 1
+        : format === 'arena' && teamBattleOn && teamBattleSource === 'custom' && customTeamsValid.length > 1
+          ? { source: 'custom' as const, teamIds: customTeamsValid.map((c) => c.id), customTeams: customTeamsValid, nbLeaders: Math.max(1, teamBattleLeaders) }
+        : format === 'arena' && teamBattleOn && teamBattleSource !== 'custom' && teamBattleTeamIds.length > 1
           ? { source: teamBattleSource, teamIds: teamBattleTeamIds, nbLeaders: Math.max(1, teamBattleLeaders) }
           : undefined,
     });
@@ -438,25 +450,96 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
                       {(isGlobal || editingTournament?.isGlobal) && (
                         <p className="text-[11px] text-slate-400">Takımlar, turnuvaya katılmayı seçen kulüplerdir (en az 2 kulüp katılınca takım savaşı başlar).</p>
                       )}
-                      {!(isGlobal || editingTournament?.isGlobal) && clubs.length > 1 && (
+                      {!(isGlobal || editingTournament?.isGlobal) && (
                         <div className="flex gap-2">
                           <button
                             type="button"
                             onClick={() => { setTeamBattleSource('group'); setTeamBattleTeamIds([]); }}
                             className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors ${teamBattleSource === 'group' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'}`}
                           >
-                            Gruplar (kendi kulübümde)
+                            Gruplar
                           </button>
+                          {clubs.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => { setTeamBattleSource('club'); setTeamBattleTeamIds([]); }}
+                              className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors ${teamBattleSource === 'club' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'}`}
+                            >
+                              Kulüpler
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => { setTeamBattleSource('club'); setTeamBattleTeamIds([]); }}
-                            className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors ${teamBattleSource === 'club' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'}`}
+                            onClick={() => { setTeamBattleSource('custom'); setTeamBattleTeamIds([]); }}
+                            className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors ${teamBattleSource === 'custom' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'}`}
                           >
-                            Kulüpler (birbirine karşı)
+                            Elle Takım Kur
                           </button>
                         </div>
                       )}
-                      {!(isGlobal || editingTournament?.isGlobal) && (
+                      {!(isGlobal || editingTournament?.isGlobal) && teamBattleSource === 'custom' && (
+                        <div className="space-y-2">
+                          <label className="text-[11px] font-semibold text-slate-500 uppercase ml-1 block">Takımlar (en az 2, her öğrenci tek takımda)</label>
+                          <input className={inputCls} placeholder="Öğrenci ara…" value={customTeamSearch} onChange={(e) => setCustomTeamSearch(e.target.value)} />
+                          {teamBattleCustom.map((team) => {
+                            const q = customTeamSearch.trim().toLocaleLowerCase('tr');
+                            const list = allStudents
+                              .filter((s) => s.status !== 'inactive' && (!q || s.name.toLocaleLowerCase('tr').includes(q)))
+                              .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+                            return (
+                              <div key={team.id} className="rounded-xl border border-slate-700/60 bg-slate-900/40 p-2 space-y-2">
+                                <div className="flex gap-2">
+                                  <input
+                                    className={inputCls}
+                                    placeholder="Takım adı"
+                                    value={team.name}
+                                    onChange={(e) => setTeamBattleCustom((prev) => prev.map((c) => (c.id === team.id ? { ...c, name: e.target.value } : c)))}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => setTeamBattleCustom((prev) => prev.filter((c) => c.id !== team.id))}
+                                    className="px-3 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 text-xs font-semibold"
+                                  >
+                                    Sil
+                                  </button>
+                                </div>
+                                <p className="text-[11px] text-slate-500">{team.studentIds.length} öğrenci</p>
+                                <div className="max-h-36 overflow-y-auto space-y-0.5 thin-scrollbar">
+                                  {list.map((s) => {
+                                    const owner = teamBattleCustom.find((c) => c.studentIds.includes(s.id));
+                                    const inThis = owner?.id === team.id;
+                                    return (
+                                      <label key={s.id} className="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-800/60 cursor-pointer text-xs text-slate-300">
+                                        <input
+                                          type="checkbox"
+                                          checked={inThis}
+                                          onChange={() => setTeamBattleCustom((prev) => prev.map((c) => {
+                                            if (c.id === team.id) {
+                                              return { ...c, studentIds: inThis ? c.studentIds.filter((id) => id !== s.id) : [...c.studentIds, s.id] };
+                                            }
+                                            return inThis ? c : { ...c, studentIds: c.studentIds.filter((id) => id !== s.id) };
+                                          }))}
+                                          className="w-3.5 h-3.5 rounded border-slate-700 bg-slate-800 text-indigo-500 focus:ring-indigo-500/30"
+                                        />
+                                        <span className="flex-1 truncate">{s.name}</span>
+                                        {owner && !inThis ? <span className="text-[10px] text-amber-400 truncate max-w-[6rem]">{owner.name || 'Takım'} → buraya taşı</span> : null}
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            onClick={() => setTeamBattleCustom((prev) => [...prev, { id: `ct-${Date.now().toString(36)}-${prev.length}`, name: `Takım ${prev.length + 1}`, studentIds: [] }])}
+                            className="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
+                          >
+                            + Takım Ekle
+                          </button>
+                        </div>
+                      )}
+                      {!(isGlobal || editingTournament?.isGlobal) && teamBattleSource !== 'custom' && (
                       <div>
                         <label className="text-[11px] font-semibold text-slate-500 uppercase ml-1 block mb-1">
                           {teamBattleSource === 'club' ? 'Yarışan Kulüpler (en az 2)' : 'Yarışan Gruplar (en az 2)'}
@@ -683,15 +766,15 @@ const TournamentViewer: React.FC<ViewerProps> = ({ tournament: t, students, club
   const teamBattleSource = t.teamBattle?.source ?? 'group';
 
   const players: PairingPlayer[] = useMemo(
-    () => students.map((s) => ({ id: s.id, rating: s.elo, team: teamBattleSource === 'club' ? s.clubId : s.group })),
-    [students, teamBattleSource],
+    () => students.map((s) => ({ id: s.id, rating: s.elo, team: battleTeamKey(t.teamBattle, s) })),
+    [students, t.teamBattle],
   );
 
   const teamRanking = useMemo(
     () => (teamBattleOn ? rankTeams(t, standings, players) : []),
     [teamBattleOn, t, standings, players],
   );
-  const teamLabel = (teamId: string) => (teamBattleSource === 'club' ? (clubs.find((c) => c.id === teamId)?.name || 'Bilinmeyen Kulüp') : (teamId || 'Grup belirtilmedi'));
+  const teamLabel = (teamId: string) => (teamBattleSource === 'custom' ? (t.teamBattle?.customTeams?.find((c) => c.id === teamId)?.name || 'Takımsız') : teamBattleSource === 'club' ? (clubs.find((c) => c.id === teamId)?.name || 'Bilinmeyen Kulüp') : (teamId || 'Grup belirtilmedi'));
 
   const isArena = t.format === 'arena';
   const rounds = t.rounds ?? [];
@@ -829,7 +912,7 @@ const TournamentViewer: React.FC<ViewerProps> = ({ tournament: t, students, club
   const studentGroups = useMemo(() => {
     const byGroup = new Map<string, Student[]>();
     students.forEach((s) => {
-      const key = teamBattleOn ? teamLabel((teamBattleSource === 'club' ? s.clubId : s.group) || '') : (s.group || 'Grup belirtilmedi');
+      const key = teamBattleOn ? teamLabel(battleTeamKey(t.teamBattle, s) || '') : (s.group || 'Grup belirtilmedi');
       const bucket = byGroup.get(key);
       if (bucket) bucket.push(s);
       else byGroup.set(key, [s]);
@@ -840,7 +923,7 @@ const TournamentViewer: React.FC<ViewerProps> = ({ tournament: t, students, club
         groupName,
         students: [...groupStudents].sort((a, b) => a.name.localeCompare(b.name, 'tr')),
       }));
-  }, [students, teamBattleOn, teamBattleSource]);
+  }, [students, teamBattleOn, teamBattleSource, t.teamBattle]);
 
   const [rosterSearch, setRosterSearch] = useState('');
   const filteredStudentGroups = useMemo(() => {
@@ -1062,7 +1145,7 @@ const TournamentViewer: React.FC<ViewerProps> = ({ tournament: t, students, club
                               <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" aria-label="Seride, sıradaki galibiyet 4 puan eder" />
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-500 truncate max-w-[14rem]">{teamBattleOn ? teamLabel((teamBattleSource === 'club' ? student?.clubId : student?.group) || '') : (student?.group || 'Grup belirtilmedi')}</div>
+                          <div className="text-[11px] text-slate-500 truncate max-w-[14rem]">{teamBattleOn ? teamLabel((student ? battleTeamKey(t.teamBattle, student) : undefined) || '') : (student?.group || 'Grup belirtilmedi')}</div>
                         </td>
                         <td className="py-2.5 px-2 text-center tabular-nums text-slate-300">{r.s.played}</td>
                         <td className="py-2.5 px-2 text-center tabular-nums text-emerald-400">{r.s.wins}</td>
@@ -1390,7 +1473,7 @@ const TournamentViewer: React.FC<ViewerProps> = ({ tournament: t, students, club
                 <li>Maçı süren oyuncu beklenmez: boşta kalan oyuncular, diğerlerinin maçı bitmeden eşleştirilebilir (lichess Arena gibi sürekli akış).</li>
               )}
               {teamBattleOn && (
-                <li className="flex items-start gap-1.5"><Shield className="w-3.5 h-3.5 text-indigo-400 mt-0.5 shrink-0" /><span>Bu bir <b className="text-slate-200">Takım Savaşı</b> ({teamBattleSource === 'club' ? 'kulüpler' : 'gruplar'} birbirine karşı): aynı takımdan iki oyuncu asla eşleşmez, her takımın puanı o takımın en iyi <b className="text-slate-200">{t.teamBattle!.nbLeaders}</b> oyuncusunun bireysel puan toplamıdır.</span></li>
+                <li className="flex items-start gap-1.5"><Shield className="w-3.5 h-3.5 text-indigo-400 mt-0.5 shrink-0" /><span>Bu bir <b className="text-slate-200">Takım Savaşı</b> ({teamBattleSource === 'club' ? 'kulüpler' : teamBattleSource === 'custom' ? 'takımlar' : 'gruplar'} birbirine karşı): aynı takımdan iki oyuncu asla eşleşmez, her takımın puanı o takımın en iyi <b className="text-slate-200">{t.teamBattle!.nbLeaders}</b> oyuncusunun bireysel puan toplamıdır.</span></li>
               )}
               {isArena || !t.roundLimit ? (
                 <li>Turnuva süresi <b className="text-slate-200">{t.durationMinutes} dakikadır</b>.</li>

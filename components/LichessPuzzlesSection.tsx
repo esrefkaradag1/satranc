@@ -79,6 +79,12 @@ const LichessPuzzlesSection: React.FC<LichessPuzzlesSectionProps> = ({
     loadPracticeState(studentId?.trim() || '', seedRating),
   );
   const [lastDelta, setLastDelta] = useState<number | null>(null);
+  const practiceNextPuzzle = useMemo(
+    () => (playing?.mode === 'practice'
+      ? pickNextPracticePuzzle(pool, practice.rating, [playing.puzzle.id, ...practice.recentPuzzleIds])
+      : null),
+    [pool, practice.rating, practice.recentPuzzleIds, playing?.mode, playing?.puzzle.id],
+  );
   const [practiceError, setPracticeError] = useState<string | null>(null);
 
   const [oauthConnected, setOauthConnected] = useState(false);
@@ -550,16 +556,7 @@ const LichessPuzzlesSection: React.FC<LichessPuzzlesSectionProps> = ({
           homeworkId={playing.mode === 'practice' ? PRACTICE_HOMEWORK_ID : 'lichess-other'}
           studentId={playing.mode === 'practice' ? studentId : undefined}
           onAttemptRecord={playing.mode === 'practice' ? handlePracticeAttempt : undefined}
-          nextPuzzle={
-            playing.mode === 'practice'
-              ? pickNextPracticePuzzle(
-                  pool,
-                  // rating güncellenmiş olabilir; en güncel state’i kullan
-                  practice.rating,
-                  [playing.puzzle.id, ...practice.recentPuzzleIds],
-                )
-              : null
-          }
+          nextPuzzle={practiceNextPuzzle}
           onPlayNext={
             playing.mode === 'practice'
               ? (next) => {

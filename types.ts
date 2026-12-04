@@ -704,9 +704,11 @@ export interface Tournament {
    */
   teamBattle?: {
     /** 'club': farklı kulüpler birbirine karşı. 'group': aynı kulüp içinde gruplar/sınıflar birbirine karşı. */
-    source: 'club' | 'group';
-    /** source='club' ise clubId listesi, source='group' ise Student.group değerleri */
+    source: 'club' | 'group' | 'custom';
+    /** source='club' ise clubId listesi, source='group' ise Student.group değerleri, source='custom' ise customTeams[].id */
     teamIds: string[];
+    /** source='custom': elle kurulan takımlar (ad + üye öğrenciler; bir öğrenci tek takımda) */
+    customTeams?: { id: string; name: string; studentIds: string[] }[];
     nbLeaders: number;
   };
 }

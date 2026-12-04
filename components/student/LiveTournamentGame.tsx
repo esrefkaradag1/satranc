@@ -13,6 +13,7 @@ import {
   parseTimeControl,
   pushTournamentGameMove,
   resignTournamentGame,
+  setTournamentGameDrawOffer,
   subscribeToTournamentGame,
   TOURNAMENT_GAME_START_FEN,
   type TournamentGame,
@@ -54,7 +55,26 @@ function detectGameOverResult(chess: Chess): TournamentGameResult | null {
  */
 export const LiveTournamentGame: React.FC<LiveTournamentGameProps> = ({ game: initialGame, studentId, whiteName, blackName, timeControl, onClose, onFinished }) => {
   const [game, setGame] = useState(initialGame);
-  const incrementMs = useMemo(() => parseTimeControl(timeControl ?? '').incrementMs, [timeControl]);
+  // Süre kontrolü üst bileşenden gelmezse (ör. başka kulübün genel turnuvası) turnuva kaydından okunur;
+  // aksi halde artış (15+10 → +10 sn) sessizce 0 sayılırdı.
+  const [fetchedTimeControl, setFetchedTimeControl] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (timeControl) return;
+    let cancelled = false;
+    void supabase
+      .from('tournaments')
+      .select('time_control')
+      .eq('id', initialGame.tournamentId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled && data?.time_control) setFetchedTimeControl(String(data.time_control));
+      });
+    return () => { cancelled = true; };
+  }, [timeControl, initialGame.tournamentId]);
+  const incrementMs = useMemo(
+    () => parseTimeControl(timeControl || fetchedTimeControl || '').incrementMs,
+    [timeControl, fetchedTimeControl],
+  );
   const [now, setNow] = useState(() => Date.now());
   // Motor, başlangıçtan kayıtlı hamleler tekrar oynatılarak kurulur; böylece history() TÜM
   // hamleleri verir. Eski hata: yalnızca FEN'den kuruluyordu → her hamlede kayda sadece son hamle
@@ -71,6 +91,7 @@ export const LiveTournamentGame: React.FC<LiveTournamentGameProps> = ({ game: in
     return new Chess(game.fen);
   }, [game.fen, game.moves]);
   const myColor: 'white' | 'black' = game.whiteStudentId === studentId ? 'white' : 'black';
+  const opponentColor: 'white' | 'black' = myColor === 'white' ? 'black' : 'white';
   const isMyTurn = chess.turn() === myColor[0] && game.status === 'active';
 
   useEffect(() => {
@@ -201,7 +222,32 @@ export const LiveTournamentGame: React.FC<LiveTournamentGameProps> = ({ game: in
 
   const sendDraw = (type: 'offer' | 'decline') => {
     void drawChannelRef.current?.send({ type: 'broadcast', event: 'draw', payload: { type, from: myColor } });
+    // Kalıcı yol: satıra yazılır, rakip zaten dinlediği güncelleme akışından alır.
+    const at = game.moves.length;
+    void setTournamentGameDrawOffer(game.id, type === 'offer' ? `${myColor}@${at}` : `declined:${opponentColor}@${at}`);
   };
+
+  // DB'den gelen teklif (broadcast ulaşmasa da çalışır). Yalnızca aynı hamle sayısında geçerli.
+  const movesLen = game.moves.length;
+  useEffect(() => {
+    const raw = game.drawOffer;
+    if (!raw) return;
+    const m = raw.match(/^(declined:)?(white|black)@(\d+)$/);
+    if (!m || Number(m[3]) !== movesLen) return;
+    const isDeclined = !!m[1];
+    const color = m[2];
+    if (isDeclined) {
+      if (color === myColor) {
+        setDrawState('declined');
+        const id = window.setTimeout(() => setDrawState((d) => (d === 'declined' ? 'none' : d)), 3000);
+        return () => window.clearTimeout(id);
+      }
+    } else if (color === myColor) {
+      setDrawState((d) => (d === 'none' ? 'sent' : d));
+    } else {
+      setDrawState((d) => (d === 'none' || d === 'sent' ? 'received' : d));
+    }
+  }, [game.drawOffer, movesLen, myColor]);
 
   const offerDraw = () => {
     if (game.status !== 'active' || drawState === 'sent') return;
