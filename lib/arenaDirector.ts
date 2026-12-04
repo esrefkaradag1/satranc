@@ -28,7 +28,8 @@ import {
 export const ARENA_TICK_MS = 3000;
 const LEASE_TTL_MS = 10000;
 /** Saat bitiminden sonra oyuncu istemcisinin kendisi bitirsin diye kısa tolerans. */
-const FLAG_GRACE_MS = 3000;
+/** Cihaz saatleri arasındaki kaymaya karşı geniş: oyuncular zaten süreyi kendi ekranında bitirir. */
+const FLAG_GRACE_MS = 30000;
 /** Maçı yeni biten oyuncu bir an nefes alsın (lichess Arena da hemen eşleştirmez). */
 const PAIR_COOLDOWN_MS = 3000;
 

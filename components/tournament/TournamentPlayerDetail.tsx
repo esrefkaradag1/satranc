@@ -12,6 +12,8 @@ interface TournamentPlayerDetailProps {
   /** Sıralamadaki yeri (yoksa null) */
   rankOf: (id: string) => number | null;
   onClose: () => void;
+  /** Maça tıklayınca (canlı veya bitmiş) izleme penceresini açar */
+  onOpenGame?: (gameId: string) => void;
 }
 
 function pctText(n: number, d: number): string {
@@ -50,6 +52,7 @@ export const TournamentPlayerDetail: React.FC<TournamentPlayerDetailProps> = ({
   nameOf,
   rankOf,
   onClose,
+  onOpenGame,
 }) => {
   const games = useMemo(() => playerGameLog(tournament, playerId), [tournament, playerId]);
   // En yeni maç en üstte (lichess'teki gibi).
@@ -127,7 +130,9 @@ export const TournamentPlayerDetail: React.FC<TournamentPlayerDetailProps> = ({
               return (
                 <li
                   key={`${g.roundNo}-${g.opponentId ?? 'bye'}-${i}`}
-                  className="flex items-center gap-3 px-5 py-2.5 text-sm hover:bg-white/[0.03]"
+                  onClick={g.gameId && onOpenGame ? () => onOpenGame(g.gameId!) : undefined}
+                  title={g.gameId && onOpenGame ? (g.outcome === 'pending' ? 'Maçı canlı izle' : 'Maçı aç / tekrar izle') : undefined}
+                  className={`flex items-center gap-3 px-5 py-2.5 text-sm hover:bg-white/[0.03] ${g.gameId && onOpenGame ? 'cursor-pointer hover:bg-indigo-500/10' : ''}`}
                 >
                   <span className="w-6 shrink-0 text-xs text-slate-500 tabular-nums">{g.roundNo}</span>
                   <span className="min-w-0 flex-1 truncate text-slate-200">

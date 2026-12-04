@@ -4965,13 +4965,15 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
   );
 
   const onEnginePvClickPly = useCallback((lineIndex: number, plyIndex: number) => {
+    /** Hamle yetkisi olmayan öğrenci motor hattına tıklayarak tahtayı değiştiremez */
+    if (isStudentView && resolveStudentPlaySide(studentIdProp, sessionMediaRef.current) == null) return;
     const line = enginePvLines[lineIndex];
     if (!line?.pv?.length || plyIndex < 0 || plyIndex >= line.pv.length) return;
     setEnginePvHovered(null);
     setEnginePvLinePreview(null);
     const nextFen = fenAfterUciPlies(boardDisplayFen, line.pv, plyIndex + 1);
     if (nextFen) setHoverFen(nextFen);
-  }, [enginePvLines, boardDisplayFen]);
+  }, [enginePvLines, boardDisplayFen, isStudentView, studentIdProp]);
 
   useEffect(() => {
     if (!enginePanelActive) {
@@ -8975,7 +8977,32 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
         </div>
       ) : null}
       {isStudentView && sessionMedia.coachScreenSharing && coachScreenStream && !isStudentWaitingForAdmission ? (
-        <ScreenShareViewer stream={coachScreenStream} />
+        <ScreenShareViewer
+          stream={coachScreenStream}
+          sidebar={liveVideoTiles.map((tile) => (
+            <ClassroomVideoTile
+              key={tile.id}
+              /** Antrenörün yayını ekran olduğundan koç kutusunda akış yerine isim gösterilir */
+              tile={tile.role === 'coach' ? { ...tile, stream: null, camOff: false } : tile}
+              muted={tile.isSelf || tile.role === 'coach'}
+              className="w-full aspect-video rounded-lg shrink-0"
+              labelClassName="text-[9px]"
+            />
+          ))}
+        />
+      ) : null}
+      {!isStudentView && screenShare.sharing ? (
+        <aside className="fixed right-3 top-16 bottom-3 z-[109] w-44 overflow-y-auto rounded-xl border border-white/10 bg-[#0f172a]/95 p-2 flex flex-col gap-2 shadow-2xl">
+          {liveVideoTiles.map((tile) => (
+            <ClassroomVideoTile
+              key={tile.id}
+              tile={tile}
+              muted={tile.isSelf}
+              className="w-full aspect-video rounded-lg shrink-0"
+              labelClassName="text-[9px]"
+            />
+          ))}
+        </aside>
       ) : null}
     </div>
   );

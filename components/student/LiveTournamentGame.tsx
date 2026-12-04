@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Chessboard } from 'react-chessboard';
-import { Chess } from 'chess.js';
-import { Flag, X } from 'lucide-react';
+import { Chess, type Square } from 'chess.js';
+import { Flag, Handshake, X } from 'lucide-react';
+import { supabase } from '../../services/supabase';
 import { ChessBoardFrame } from '../chess/ChessBoardFrame';
 import { useClickToMove } from '../../hooks/useClickToMove';
+import { gameElapsedMs } from '../tournament/liveGameUtils';
 import { CHESSBOARD_ANIMATION, CHESSBOARD_NO_NOTATION, chessboardDomId } from '../../lib/chessBoardUi';
 import {
   finishTournamentGame,
@@ -25,6 +27,8 @@ interface LiveTournamentGameProps {
   /** Turnuvanın süre denetimi ("15+10" = 15 dk + hamle başına 10 sn). */
   timeControl?: string;
   onClose: () => void;
+  /** Maç bitince (otomatik veya düğmeyle) turnuva sayfasına dönmek için */
+  onFinished?: () => void;
 }
 
 function formatClock(ms: number): string {
@@ -48,7 +52,7 @@ function detectGameOverResult(chess: Chess): TournamentGameResult | null {
  * özellikleriyle aynı güven modeli); sonuç `tournament_games` tablosuna yazılır ve
  * turnuvanın sıralaması oradan otomatik senkronlanır (bkz. Tournaments.tsx).
  */
-export const LiveTournamentGame: React.FC<LiveTournamentGameProps> = ({ game: initialGame, studentId, whiteName, blackName, timeControl, onClose }) => {
+export const LiveTournamentGame: React.FC<LiveTournamentGameProps> = ({ game: initialGame, studentId, whiteName, blackName, timeControl, onClose, onFinished }) => {
   const [game, setGame] = useState(initialGame);
   const incrementMs = useMemo(() => parseTimeControl(timeControl ?? '').incrementMs, [timeControl]);
   const [now, setNow] = useState(() => Date.now());
@@ -84,7 +88,7 @@ export const LiveTournamentGame: React.FC<LiveTournamentGameProps> = ({ game: in
   // tarafın kalan süresinden düşülür. Her iki istemci de aynı hesaplamayı bağımsız yapar;
   // kim önce tespit ederse zaman aşımını o yazar (finishTournamentGame'deki status='active'
   // koruması sayesinde ikinci yazma zararsızca hiçbir şey değiştirmez).
-  const elapsedSinceSync = game.turnStartedAt ? Math.max(0, now - new Date(game.turnStartedAt).getTime()) : 0;
+  const elapsedSinceSync = gameElapsedMs(game, now);
   const whiteTimeMs = game.status === 'active' && chess.turn() === 'w' ? Math.max(0, game.whiteTimeMs - elapsedSinceSync) : game.whiteTimeMs;
   const blackTimeMs = game.status === 'active' && chess.turn() === 'b' ? Math.max(0, game.blackTimeMs - elapsedSinceSync) : game.blackTimeMs;
 
@@ -100,11 +104,15 @@ export const LiveTournamentGame: React.FC<LiveTournamentGameProps> = ({ game: in
     }
   }, [whiteTimeMs, blackTimeMs, game.status, game.id]);
 
-  const handleDrop = useCallback(
-    (args: { sourceSquare: string; targetSquare: string }) => {
+  const [pendingPromo, setPendingPromo] = useState<{ from: string; to: string } | null>(null);
+  const [drawState, setDrawState] = useState<'none' | 'sent' | 'received' | 'declined'>('none');
+  const drawChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+
+  const playMove = useCallback(
+    (args: { sourceSquare: string; targetSquare: string }, promotion: string) => {
       if (!isMyTurn) return false;
       try {
-        const move = chess.move({ from: args.sourceSquare, to: args.targetSquare, promotion: 'q' });
+        const move = chess.move({ from: args.sourceSquare, to: args.targetSquare, promotion });
         if (!move) return false;
       } catch {
         return false;
@@ -130,6 +138,7 @@ export const LiveTournamentGame: React.FC<LiveTournamentGameProps> = ({ game: in
           turnStartedAt,
         });
       }
+      setDrawState('none'); // oynanan hamle bekleyen beraberlik teklifini reddetmiş sayılır
       setGame((g) => ({
         ...g,
         fen: chess.fen(),
@@ -143,6 +152,87 @@ export const LiveTournamentGame: React.FC<LiveTournamentGameProps> = ({ game: in
     },
     [chess, isMyTurn, myColor, whiteTimeMs, blackTimeMs, incrementMs, game.id],
   );
+
+  /** Piyon son sıraya ulaşıyorsa taş seçimi sorulur; aksi halde hamle doğrudan oynanır. */
+  const handleDrop = useCallback(
+    (args: { sourceSquare: string; targetSquare: string }) => {
+      if (!isMyTurn) return false;
+      try {
+        const needsPromotion = chess
+          .moves({ square: args.sourceSquare as Square, verbose: true })
+          .some((m) => m.to === args.targetSquare && !!m.promotion);
+        if (needsPromotion) {
+          setPendingPromo({ from: args.sourceSquare, to: args.targetSquare });
+          return false;
+        }
+      } catch {
+        return false;
+      }
+      return playMove(args, 'q');
+    },
+    [chess, isMyTurn, playMove],
+  );
+
+  const choosePromotion = (piece: 'q' | 'r' | 'b' | 'n') => {
+    const pending = pendingPromo;
+    setPendingPromo(null);
+    if (pending) playMove({ sourceSquare: pending.from, targetSquare: pending.to }, piece);
+  };
+
+  // Beraberlik teklifi: ek veritabanı alanı gerektirmeyen, maça özel anlık (broadcast) kanal.
+  useEffect(() => {
+    const channel = supabase.channel(`tg_draw_${game.id}`);
+    channel
+      .on('broadcast', { event: 'draw' }, ({ payload }) => {
+        if (!payload || payload.from === myColor) return;
+        if (payload.type === 'offer') setDrawState('received');
+        else if (payload.type === 'decline') {
+          setDrawState('declined');
+          window.setTimeout(() => setDrawState((d) => (d === 'declined' ? 'none' : d)), 3000);
+        }
+      })
+      .subscribe();
+    drawChannelRef.current = channel;
+    return () => {
+      drawChannelRef.current = null;
+      void supabase.removeChannel(channel);
+    };
+  }, [game.id, myColor]);
+
+  const sendDraw = (type: 'offer' | 'decline') => {
+    void drawChannelRef.current?.send({ type: 'broadcast', event: 'draw', payload: { type, from: myColor } });
+  };
+
+  const offerDraw = () => {
+    if (game.status !== 'active' || drawState === 'sent') return;
+    setDrawState('sent');
+    sendDraw('offer');
+  };
+
+  const acceptDraw = () => {
+    if (game.status !== 'active') return;
+    void finishTournamentGame({ gameId: game.id, result: '1/2-1/2', fen: chess.fen(), moves: chess.history() });
+    setGame((g) => ({ ...g, status: 'finished', result: '1/2-1/2', finishedAt: new Date().toISOString() }));
+    setDrawState('none');
+  };
+
+  const declineDraw = () => {
+    setDrawState('none');
+    sendDraw('decline');
+  };
+
+  // Rakip hamle oynayınca gönderilmiş teklif düşer.
+  const movesCount = game.moves.length;
+  useEffect(() => {
+    setDrawState((d) => (d === 'sent' ? 'none' : d));
+  }, [movesCount]);
+
+  // Maç bitince birkaç saniye sonuç gösterilir, sonra turnuva sayfasına dönülür.
+  useEffect(() => {
+    if (game.status !== 'finished' || !onFinished) return;
+    const id = window.setTimeout(onFinished, 4000);
+    return () => window.clearTimeout(id);
+  }, [game.status, onFinished]);
 
   const handleResign = () => {
     if (game.status !== 'active') return;
@@ -204,6 +294,32 @@ export const LiveTournamentGame: React.FC<LiveTournamentGameProps> = ({ game: in
 
           <ChessBoardFrame boardOrientation={myColor} className="max-w-full mx-auto relative">
             <Chessboard options={{ ...boardOptions, ...CHESSBOARD_NO_NOTATION }} />
+            {pendingPromo ? (
+              <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60 rounded-lg">
+                <div className="rounded-xl bg-slate-900 border border-slate-600 p-3 shadow-2xl">
+                  <p className="text-xs font-bold text-slate-300 text-center mb-2">Piyon neye dönüşsün?</p>
+                  <div className="flex gap-2">
+                    {([['q', 'Vezir'], ['r', 'Kale'], ['b', 'Fil'], ['n', 'At']] as const).map(([k, label]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => choosePromotion(k)}
+                        className="w-16 rounded-lg bg-slate-800 hover:bg-indigo-600 border border-slate-600 p-1.5 flex flex-col items-center gap-1 transition-colors"
+                      >
+                        <img
+                          src={`https://lichess1.org/assets/piece/cburnett/${myColor === 'white' ? 'w' : 'b'}${k.toUpperCase()}.svg`}
+                          alt={label}
+                          className="w-10 h-10"
+                          draggable={false}
+                        />
+                        <span className="text-[10px] font-bold text-slate-200">{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <button type="button" onClick={() => setPendingPromo(null)} className="mt-2 w-full text-[11px] text-slate-400 hover:text-white">İptal</button>
+                </div>
+              </div>
+            ) : null}
           </ChessBoardFrame>
 
           <div className={`flex items-center justify-between px-3 py-2 rounded-xl ${bottomIsTurn ? 'bg-indigo-500/15 border border-indigo-500/30' : 'bg-slate-800/50'}`}>
@@ -214,18 +330,39 @@ export const LiveTournamentGame: React.FC<LiveTournamentGameProps> = ({ game: in
           {game.status === 'finished' ? (
             <div className="text-center py-3">
               <p className="text-lg font-black text-white">{resultLabel}</p>
-              <button type="button" onClick={onClose} className="mt-3 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors">
-                Kapat
+              <button type="button" onClick={onFinished ?? onClose} className="mt-3 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors">
+                {onFinished ? 'Turnuvaya dön' : 'Kapat'}
               </button>
+              {onFinished ? <p className="mt-2 text-[11px] text-slate-500">Birkaç saniye içinde turnuva sayfasına yönlendirileceksiniz…</p> : null}
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={handleResign}
-              className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-sm font-semibold transition-colors"
-            >
-              <Flag className="w-4 h-4" /> Pes Et
-            </button>
+            <div className="space-y-2">
+              {drawState === 'received' ? (
+                <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2">
+                  <span className="flex-1 text-sm font-semibold text-amber-200">Rakibiniz beraberlik teklif ediyor</span>
+                  <button type="button" onClick={acceptDraw} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Kabul</button>
+                  <button type="button" onClick={declineDraw} className="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold">Reddet</button>
+                </div>
+              ) : null}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={offerDraw}
+                  disabled={drawState === 'sent'}
+                  className="flex-1 flex items-center justify-center gap-2 py-2 rounded-xl bg-slate-700/40 hover:bg-slate-700/70 disabled:opacity-60 text-slate-200 text-sm font-semibold transition-colors"
+                >
+                  <Handshake className="w-4 h-4" />
+                  {drawState === 'sent' ? 'Teklif gönderildi…' : drawState === 'declined' ? 'Teklif reddedildi' : 'Beraberlik Teklif Et'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResign}
+                  className="flex-1 flex items-center justify-center gap-2 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-sm font-semibold transition-colors"
+                >
+                  <Flag className="w-4 h-4" /> Pes Et
+                </button>
+              </div>
+            </div>
           )}
         </div>
       </div>

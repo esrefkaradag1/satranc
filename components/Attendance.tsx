@@ -18,6 +18,15 @@ import { useApp } from '../AppContext';
 import { coachesForClub } from '../lib/orgScope';
 import { displayablePhotoUrl } from '../lib/studentPhotoUpload';
 import {
+  chessduelloAnalytics,
+  chessduelloMember,
+  chessduelloTraining,
+  type ChessDuelloAnalytics,
+  type ChessDuelloMember,
+  type ChessDuelloTraining,
+} from '../lib/chessduelloClient';
+import ChessDuelloSummaryView from './student/ChessDuelloSummaryView';
+import {
   fetchLichessUser,
   fetchLichessRecentGames,
   fetchChessComPlayer,
@@ -51,7 +60,7 @@ import { StudentLessonLogInline } from './attendance/StudentLessonLogInline';
 import { ResponsiveTable } from './ui/ResponsiveTable';
 
 type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Excused' | null;
-type AnalysisPlatform = 'lichess' | 'chesscom';
+type AnalysisPlatform = 'lichess' | 'chesscom' | 'chessduello';
 
 function lichessProfileUrl(username: string): string {
   const u = username.trim();
@@ -170,8 +179,10 @@ const AnalysisPlatformButtons: React.FC<{
  student: Student;
  onLichess: () => void;
  onChessCom: () => void;
+ onChessDuello: () => void;
  compact?: boolean;
-}> = ({ student, onLichess, onChessCom, compact }) => {
+}> = ({ student, onLichess, onChessCom, onChessDuello, compact }) => {
+ const chessDuello = student.chessDuelloMemberId?.trim();
  const lichess = student.lichessUsername?.trim();
  const chessCom = student.chessComUsername?.trim();
  const size = compact ? 'px-2 py-1.5 text-[9px]' : 'px-2.5 py-1.5 text-[10px]';
@@ -186,6 +197,11 @@ const AnalysisPlatformButtons: React.FC<{
        <button type="button" onClick={onChessCom} className={`rounded-lg bg-indigo-600/30 border border-indigo-500/30 text-indigo-200 font-bold hover:bg-indigo-600/50 transition-colors ${size}`}>Chess.com</button>
      ) : (
        <span className={`rounded-lg bg-white/[0.03] text-slate-600 font-bold cursor-not-allowed ${size}`}>Chess.com</span>
+     )}
+     {chessDuello ? (
+       <button type="button" onClick={onChessDuello} className={`rounded-lg bg-violet-600/30 border border-violet-500/30 text-violet-200 font-bold hover:bg-violet-600/50 transition-colors ${size}`}>ChessDuello</button>
+     ) : (
+       <span className={`rounded-lg bg-white/[0.03] text-slate-600 font-bold cursor-not-allowed ${size}`}>ChessDuello</span>
      )}
    </div>
  );
@@ -299,6 +315,7 @@ const Attendance: React.FC = () => {
   const [listDate, setListDate] = useState(new Date().toISOString().slice(0, 10));
   const [listGroup, setListGroup] = useState('');
   const [listFetched, setListFetched] = useState(false);
+  const [duelloData, setDuelloData] = useState<{ member: ChessDuelloMember | null; training: ChessDuelloTraining | null; analytics: ChessDuelloAnalytics | null } | null>(null);
   const [analysisModal, setAnalysisModal] = useState<{ student: Student; platform: AnalysisPlatform } | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisError, setAnalysisError] = useState('');
@@ -682,6 +699,7 @@ const Attendance: React.FC = () => {
     setChessComProfile(null);
     setChessComStats(null);
     setChessComGames([]);
+    setDuelloData(null);
   }, []);
 
   const openAnalysisModal = useCallback(async (student: Student, platform: AnalysisPlatform) => {
@@ -693,8 +711,21 @@ const Attendance: React.FC = () => {
     setChessComProfile(null);
     setChessComStats(null);
     setChessComGames([]);
+    setDuelloData(null);
     try {
-      if (platform === 'lichess') {
+      if (platform === 'chessduello') {
+        const id = student.chessDuelloMemberId?.trim();
+        if (!id) {
+          setAnalysisError('Öğrenci kartında ChessDuello üye eşlemesi yok.');
+          return;
+        }
+        const [t, a, m] = await Promise.all([
+          chessduelloTraining(id),
+          chessduelloAnalytics(id, undefined, 30),
+          chessduelloMember(id).then((r) => r.data ?? null).catch(() => null),
+        ]);
+        setDuelloData({ member: m, training: t.data, analytics: a.data });
+      } else if (platform === 'lichess') {
         const username = student.lichessUsername?.trim();
         if (!username) {
           setAnalysisError('Öğrenci kartında Lichess kullanıcı adı yok.');
@@ -1370,6 +1401,7 @@ className={`rounded-xl border p-3 space-y-2.5 transition-colors ${attendanceCard
  student={student}
  onLichess={() => openAnalysisModal(student, 'lichess')}
  onChessCom={() => openAnalysisModal(student, 'chesscom')}
+ onChessDuello={() => openAnalysisModal(student, 'chessduello')}
  compact
  />
  </div>
@@ -1451,6 +1483,7 @@ const isPresentBlocked = blockedPresentStudentIds.has(student.id);
  student={student}
  onLichess={() => openAnalysisModal(student, 'lichess')}
  onChessCom={() => openAnalysisModal(student, 'chesscom')}
+ onChessDuello={() => openAnalysisModal(student, 'chessduello')}
  />
  </td>
  <td data-label="Yoklama" className="px-3 py-3">
@@ -1559,9 +1592,9 @@ disablePresent={isPresentBlocked}
   {analysisModal && (
     <div className="modal-overlay z-[70]">
       <div className="modal-panel w-full max-w-5xl overflow-hidden rounded-t-2xl sm:rounded-xl border border-slate-700 bg-white shadow-2xl">
-        <div className={`px-4 py-3 flex items-center justify-between text-white ${analysisModal.platform === 'lichess' ? 'bg-black' : 'bg-[#5f8f3f]'}`}>
+        <div className={`px-4 py-3 flex items-center justify-between text-white ${analysisModal.platform === 'lichess' ? 'bg-black' : analysisModal.platform === 'chessduello' ? 'bg-violet-700' : 'bg-[#5f8f3f]'}`}>
           <div className="font-bold text-sm">
-            {analysisModal.student.name} - {analysisModal.platform === 'lichess' ? 'Lichess Analizi' : 'Chess.com Analizi'}
+            {analysisModal.student.name} - {analysisModal.platform === 'lichess' ? 'Lichess Analizi' : analysisModal.platform === 'chessduello' ? 'ChessDuello Analizi' : 'Chess.com Analizi'}
           </div>
           <button type="button" onClick={closeAnalysisModal} className="p-1 rounded hover:bg-white/20">
             <X className="w-4 h-4" />
@@ -1575,6 +1608,10 @@ disablePresent={isPresentBlocked}
             </div>
           ) : analysisError ? (
             <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-700 px-4 py-3 text-sm">{analysisError}</div>
+          ) : analysisModal.platform === 'chessduello' && duelloData ? (
+            <div className="rounded-2xl bg-slate-900 overflow-hidden">
+              <ChessDuelloSummaryView member={duelloData.member} training={duelloData.training} analytics={duelloData.analytics} />
+            </div>
           ) : analysisModal.platform === 'lichess' && lichessProfile ? (
             <div className="space-y-4">
               <div className="rounded-xl border border-slate-200 p-4 flex flex-wrap items-center gap-4">

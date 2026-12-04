@@ -3,6 +3,7 @@ import {
   Trophy, Plus, Clock3, CalendarDays, Trash2, Users, Shuffle,
   ChevronLeft, Info, Swords, ChevronRight, Settings, UserPlus,
   CheckCircle2, Lock, Check, X, Minus, Hourglass, Flame, Shield, Search, Eye, Pencil, Play,
+  Globe,
 } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { canShowStudentCounts } from '../lib/studentCountVisibility';
@@ -92,6 +93,7 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
     updateTournament,
     deleteTournament,
     scopedStudents: students,
+    students: allStudents,
     scopedCoaches: coaches,
     auth,
     clubs,
@@ -118,6 +120,8 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
   const [teamBattleSource, setTeamBattleSource] = useState<'club' | 'group'>('group');
   const [teamBattleTeamIds, setTeamBattleTeamIds] = useState<string[]>([]);
   const [teamBattleLeaders, setTeamBattleLeaders] = useState(5);
+  const [isGlobal, setIsGlobal] = useState(false);
+  const canCreateGlobal = role === 'admin' && !branch;
   const [chessDuelloTournaments, setChessDuelloTournaments] = useState<ChessDuelloTournament[]>([]);
   const [chessDuelloLoading, setChessDuelloLoading] = useState(true);
   const [chessDuelloError, setChessDuelloError] = useState('');
@@ -197,6 +201,7 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
     setTeamBattleSource('group');
     setTeamBattleTeamIds([]);
     setTeamBattleLeaders(5);
+    setIsGlobal(false);
   };
 
   const closeForm = () => {
@@ -227,7 +232,8 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
     setIsRated(t.isRated);
     setRoundLimit(t.roundLimit ?? 7);
     setStreakBonus(t.streakBonus !== false);
-    setTeamBattleOn(!!t.teamBattle && t.teamBattle.teamIds.length > 1);
+    setIsGlobal(!!t.isGlobal);
+    setTeamBattleOn(!!t.teamBattle && (t.isGlobal || t.teamBattle.teamIds.length > 1));
     setTeamBattleSource(t.teamBattle?.source ?? 'group');
     setTeamBattleTeamIds(t.teamBattle?.teamIds ?? []);
     setTeamBattleLeaders(t.teamBattle?.nbLeaders ?? 5);
@@ -245,6 +251,7 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
       setStartAtError('Başlangıç zamanı şu andan ileri bir zaman olmalı.');
       return;
     }
+    const globalMode = editingTournament ? !!editingTournament.isGlobal : (canCreateGlobal && isGlobal);
     const resolvedTimeControl = timeControl === 'custom' ? customTimeControl.trim() : timeControl;
     const effectiveFormat = formatLocked && editingTournament ? editingTournament.format : format;
     const settings = {
@@ -257,9 +264,12 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
       isRated,
       roundLimit: effectiveFormat === 'swiss' ? Math.max(1, roundLimit) : undefined,
       streakBonus: effectiveFormat === 'arena' ? streakBonus : undefined,
-      teamBattle: effectiveFormat === 'arena' && teamBattleOn && teamBattleTeamIds.length > 1
-        ? { source: teamBattleSource, teamIds: teamBattleTeamIds, nbLeaders: Math.max(1, teamBattleLeaders) }
-        : undefined,
+      teamBattle: effectiveFormat === 'arena' && teamBattleOn && globalMode
+        // Genel turnuvada takımlar = katılmayı seçen kulüpler (kulüp katıldıkça otomatik büyür)
+        ? { source: 'club' as const, teamIds: editingTournament?.participatingClubIds ?? [], nbLeaders: Math.max(1, teamBattleLeaders) }
+        : effectiveFormat === 'arena' && teamBattleOn && teamBattleTeamIds.length > 1
+          ? { source: teamBattleSource, teamIds: teamBattleTeamIds, nbLeaders: Math.max(1, teamBattleLeaders) }
+          : undefined,
     };
     if (editingTournament) {
       const next = { ...editingTournament, ...settings };
@@ -279,18 +289,32 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
       createdByRole: role,
       createdBy: role === 'club' ? `Kulüp${branch ? ` (${branch})` : ''}` : 'Admin',
       branch: branch || undefined,
+      isGlobal: globalMode || undefined,
+      participatingClubIds: globalMode ? [] : undefined,
       participantIds: [],
       roundLimit: format === 'swiss' ? Math.max(1, roundLimit) : undefined,
       streakBonus: format === 'arena' ? streakBonus : undefined,
-      teamBattle: format === 'arena' && teamBattleOn && teamBattleTeamIds.length > 1
-        ? { source: teamBattleSource, teamIds: teamBattleTeamIds, nbLeaders: Math.max(1, teamBattleLeaders) }
-        : undefined,
+      teamBattle: format === 'arena' && teamBattleOn && globalMode
+        ? { source: 'club' as const, teamIds: [], nbLeaders: Math.max(1, teamBattleLeaders) }
+        : format === 'arena' && teamBattleOn && teamBattleTeamIds.length > 1
+          ? { source: teamBattleSource, teamIds: teamBattleTeamIds, nbLeaders: Math.max(1, teamBattleLeaders) }
+          : undefined,
     });
     closeForm();
   };
 
   const toggleTeamBattleTeam = (teamId: string) => {
     setTeamBattleTeamIds((prev) => (prev.includes(teamId) ? prev.filter((id) => id !== teamId) : [...prev, teamId]));
+  };
+
+  /** Kulüp, genel turnuvaya katılımını açar/kapatır; takım savaşında takım listesi de güncellenir. */
+  const toggleClubParticipation = (t: Tournament, clubId: string) => {
+    const cur = t.participatingClubIds ?? [];
+    const next = cur.includes(clubId) ? cur.filter((id) => id !== clubId) : [...cur, clubId];
+    updateTournament(t.id, {
+      participatingClubIds: next,
+      ...(t.teamBattle ? { teamBattle: { ...t.teamBattle, teamIds: next } } : {}),
+    });
   };
 
   const getStatus = (t: Tournament): TournamentStatus => getTournamentLifecycle(t);
@@ -377,6 +401,16 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
                 </p>
               )}
 
+              {canCreateGlobal && !editingTournament && (
+                <label className="flex items-start gap-3 p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/30 cursor-pointer">
+                  <input type="checkbox" checked={isGlobal} onChange={(e) => setIsGlobal(e.target.checked)} className="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-800 text-indigo-500 focus:ring-indigo-500/30" />
+                  <span className="text-sm text-slate-200">
+                    <span className="font-semibold flex items-center gap-1.5"><Globe className="w-3.5 h-3.5 text-indigo-300" /> Genel Turnuva (tüm kulüplere açık)</span>
+                    <span className="block text-[11px] text-slate-400 mt-0.5">Tüm kulüpler görür; her kulüp katılıp katılmamayı kendisi seçer. Katılan kulüplerin öğrencileri oynayabilir.</span>
+                  </span>
+                </label>
+              )}
+
               <label className="flex items-center gap-3 p-3 rounded-xl bg-slate-900/50 border border-slate-700/50 cursor-pointer hover:border-indigo-500/40 transition-colors group">
                 <input type="checkbox" checked={isRated} onChange={(e) => setIsRated(e.target.checked)} className="w-4 h-4 rounded border-slate-700 bg-slate-800 text-indigo-500 focus:ring-indigo-500/30" />
                 <span className="text-sm font-medium text-slate-300 group-hover:text-white transition-colors">Puanlı (Rating) Turnuva</span>
@@ -391,7 +425,7 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
                 </label>
               )}
 
-              {format === 'arena' && (clubs.length > 1 || availableGroups.length > 1) && (
+              {format === 'arena' && (clubs.length > 1 || availableGroups.length > 1 || isGlobal) && (
                 <div className="rounded-xl bg-slate-900/50 border border-slate-700/50 overflow-hidden">
                   <label className="flex items-center gap-3 p-3 cursor-pointer hover:border-indigo-500/40 transition-colors group">
                     <input type="checkbox" checked={teamBattleOn} onChange={(e) => setTeamBattleOn(e.target.checked)} className="w-4 h-4 rounded border-slate-700 bg-slate-800 text-indigo-500 focus:ring-indigo-500/30" />
@@ -401,7 +435,10 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
                   </label>
                   {teamBattleOn && (
                     <div className="px-3 pb-3 space-y-3">
-                      {clubs.length > 1 && (
+                      {(isGlobal || editingTournament?.isGlobal) && (
+                        <p className="text-[11px] text-slate-400">Takımlar, turnuvaya katılmayı seçen kulüplerdir (en az 2 kulüp katılınca takım savaşı başlar).</p>
+                      )}
+                      {!(isGlobal || editingTournament?.isGlobal) && clubs.length > 1 && (
                         <div className="flex gap-2">
                           <button
                             type="button"
@@ -419,6 +456,7 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
                           </button>
                         </div>
                       )}
+                      {!(isGlobal || editingTournament?.isGlobal) && (
                       <div>
                         <label className="text-[11px] font-semibold text-slate-500 uppercase ml-1 block mb-1">
                           {teamBattleSource === 'club' ? 'Yarışan Kulüpler (en az 2)' : 'Yarışan Gruplar (en az 2)'}
@@ -432,6 +470,7 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
                           ))}
                         </div>
                       </div>
+                      )}
                       <div>
                         <label className="text-[11px] font-semibold text-slate-500 uppercase ml-1 block mb-1">Lider Sayısı (takım puanına katkıda bulunan en iyi N oyuncu)</label>
                         <input className={inputCls} type="number" min={1} max={20} value={teamBattleLeaders} onChange={(e) => setTeamBattleLeaders(Number(e.target.value))} />
@@ -462,7 +501,9 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
       <TournamentViewer
         tournament={activeTournament}
         onEdit={() => openEdit(activeTournament)}
-        students={selectableStudents}
+        students={activeTournament.isGlobal
+          ? allStudents.filter((s) => s.status !== 'inactive' && !!s.clubId && (activeTournament.participatingClubIds ?? []).includes(s.clubId))
+          : selectableStudents}
         clubs={clubs}
         onBack={() => setActiveTournamentId(null)}
         onUpdate={(updates) => updateTournament(activeTournament.id, updates)}
@@ -562,14 +603,36 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
                       <span className="shrink-0 rounded-full bg-slate-700/60 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-300">
                         {t.format === 'swiss' ? 'İsviçre' : 'Arena'}
                       </span>
+                      {t.isGlobal && (
+                        <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-indigo-500/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-300">
+                          <Globe className="w-3 h-3" /> Genel
+                        </span>
+                      )}
+                      {t.teamBattle && (
+                        <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">Takım</span>
+                      )}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
                       <span className={`font-semibold ${meta.text}`}>{meta.label}</span>
                       <span className="flex items-center gap-1"><CalendarDays className="w-3 h-3" />{new Date(t.startAt).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
                       <span className="flex items-center gap-1"><Clock3 className="w-3 h-3" />{t.timeControl} · {tournamentLengthLabel(t)}</span>
                       <span className="flex items-center gap-1"><Users className="w-3 h-3" />{t.participantIds?.length || 0} oyuncu</span>
+                      {t.isGlobal && <span>{t.participatingClubIds?.length || 0} kulüp katıldı</span>}
                     </div>
                   </div>
+
+                  {t.isGlobal && role === 'club' && chessDuelloClubId && (() => {
+                    const joined = (t.participatingClubIds ?? []).includes(chessDuelloClubId);
+                    return (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); toggleClubParticipation(t, chessDuelloClubId); }}
+                        className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${joined ? 'bg-slate-700 text-slate-200 hover:bg-rose-600/80' : 'bg-indigo-600 text-white hover:bg-indigo-500'}`}
+                      >
+                        {joined ? 'Katılımı geri çek' : 'Kulübümüzle katıl'}
+                      </button>
+                    );
+                  })()}
 
                   <button
                     onClick={(e) => { e.stopPropagation(); openEdit(t); }}
@@ -1029,6 +1092,7 @@ const TournamentViewer: React.FC<ViewerProps> = ({ tournament: t, students, club
               nameOf={(id) => students.find((x) => x.id === id)?.name ?? 'Anonim'}
               rankOf={(id) => rankById.get(id) ?? null}
               onClose={() => setDetailPlayerId(null)}
+              onOpenGame={(gid) => { setDetailPlayerId(null); setWatchGameId(gid); }}
             />
           )}
 

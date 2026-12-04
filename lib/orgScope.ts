@@ -294,7 +294,7 @@ export function resolveScopedTournaments(auth: AuthUser | null, tournaments: Tou
   if (!auth || auth.role === 'admin') return tournaments;
   const key = clubKeyForAuth(auth);
   if (!key) return tournaments;
-  return tournaments.filter((t) => normalizeClubKey(t.branch) === key || (!t.branch && key === 'Merkez'));
+  return tournaments.filter((t) => t.isGlobal || normalizeClubKey(t.branch) === key || (!t.branch && key === 'Merkez'));
 }
 
 function scopedStudentIdSet(scopedStudents: Student[]): Set<string> {

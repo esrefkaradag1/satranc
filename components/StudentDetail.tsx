@@ -3221,8 +3221,10 @@ className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-violet-600 h
        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
          <InfoField label="Baba Adı" value={student.fatherName || student.parentName || '—'} />
          <InfoField label="Baba Tel" value={formatPhone(student.fatherPhone || student.parentPhone)} icon={<Phone className="w-3 h-3" />} />
+         <InfoField label="Baba Mesleği" value={student.fatherJob || student.parentJob || '—'} />
          <InfoField label="Anne Adı" value={student.motherName || '—'} />
          <InfoField label="Anne Tel" value={formatPhone(student.motherPhone)} icon={<Phone className="w-3 h-3" />} />
+         <InfoField label="Anne Mesleği" value={student.motherJob || '—'} />
          <InfoField
            label="WhatsApp hedefi"
            value={
@@ -4642,12 +4644,20 @@ const EditStudentModal: React.FC<{
                     <input type="text" value={fields.fatherPhone || ''} onChange={e => setFields(f => ({ ...f, fatherPhone: e.target.value }))} className={inputCls} />
                   </div>
                   <div>
+                    <label className={labelCls}>Baba Mesleği</label>
+                    <input type="text" value={fields.fatherJob || ''} onChange={e => setFields(f => ({ ...f, fatherJob: e.target.value }))} className={inputCls} />
+                  </div>
+                  <div>
                     <label className={labelCls}>Anne Adı</label>
                     <input type="text" value={fields.motherName || ''} onChange={e => setFields(f => ({ ...f, motherName: e.target.value }))} className={inputCls} />
                   </div>
                   <div>
                     <label className={labelCls}>Anne Telefon</label>
                     <input type="text" value={fields.motherPhone || ''} onChange={e => setFields(f => ({ ...f, motherPhone: e.target.value }))} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Anne Mesleği</label>
+                    <input type="text" value={fields.motherJob || ''} onChange={e => setFields(f => ({ ...f, motherJob: e.target.value }))} className={inputCls} />
                   </div>
                   <div className="md:col-span-2">
                     <label className={labelCls}>WhatsApp bildirim hedefi</label>

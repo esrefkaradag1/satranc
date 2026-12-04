@@ -892,14 +892,17 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
     if (!student) return [];
     return tournaments
       .filter((t) => !(t.participantIds ?? []).includes(studentId))
-      .filter((t) => !t.branch || t.branch === student.branch)
+      .filter((t) => (t.isGlobal
+        // Genel turnuva: yalnızca kulübü katılmayı seçmişse
+        ? !!student.clubId && (t.participatingClubIds ?? []).includes(student.clubId)
+        : (!t.branch || t.branch === student.branch)))
       .filter((t) => getTournamentLifecycle(t) !== 'finished') // henüz bitmemiş
       .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime());
   }, [tournaments, student, studentId]);
 
   // Antrenör ekranı açık olmasa da turnuva akar: öğrencinin paneli de arena yöneticisine adaydır
   // (eşleştirme, sonuç işleme, süre bitişi). Aynı anda yalnızca biri çalışır (DB kirası).
-  useArenaDirector(joinedTournaments, applyRemoteTournament);
+  useArenaDirector(joinedTournaments, applyRemoteTournament, { tickMs: 5000 });
 
   const [joiningTournamentId, setJoiningTournamentId] = useState<string | null>(null);
   const handleJoinTournament = useCallback(async (tournamentId: string) => {
@@ -945,12 +948,14 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
   const [watchTournamentGameId, setWatchTournamentGameId] = useState<string | null>(null);
   const [detailTournamentPlayerId, setDetailTournamentPlayerId] = useState<string | null>(null);
   useEffect(() => {
-    if (!selectedTournament || selectedTournament.format !== 'arena') {
+    // Yalnızca Turnuvalar sekmesi açıkken dinle: her hamlede tüm paneli yeniden çizip
+    // başka sekmelerde (ör. bulmaca çözerken) tableti kasmasın.
+    if (activeTab !== 'tournaments' || !selectedTournament || (selectedTournament.format !== 'arena' && selectedTournament.format !== 'swiss')) {
       setTournamentLiveGames([]);
       return () => {};
     }
     return subscribeToTournamentGames(selectedTournament.id, setTournamentLiveGames);
-  }, [selectedTournament?.id, selectedTournament?.format]);
+  }, [activeTab, selectedTournament?.id, selectedTournament?.format]);
   const tournamentActiveGames = useMemo(
     () => tournamentLiveGames
       .filter((g) => g.status === 'active')
@@ -2130,6 +2135,7 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
                     nameOf={(id) => students.find((x) => x.id === id)?.name ?? 'Katılımcı'}
                     rankOf={(id) => selectedTournamentRanking.find((r) => r.id === id)?.rank ?? null}
                     onClose={() => setDetailTournamentPlayerId(null)}
+                    onOpenGame={(gid) => { setDetailTournamentPlayerId(null); setWatchTournamentGameId(gid); }}
                   />
                 )}
                 {watchedTournamentGame && (
@@ -3220,6 +3226,14 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
           onClose={() => {
             setDismissedGameIds((prev) => new Set(prev).add(activeLiveGame.id));
             setActiveLiveGame(null);
+          }}
+          onFinished={() => {
+            // Maç bitince otomatik turnuva sayfasına dön
+            const tid = activeLiveGame.tournamentId;
+            setDismissedGameIds((prev) => new Set(prev).add(activeLiveGame.id));
+            setActiveLiveGame(null);
+            setSelectedTournamentId(tid);
+            setActiveTab('tournaments');
           }}
         />
       )}

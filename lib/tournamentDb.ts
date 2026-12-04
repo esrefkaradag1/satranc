@@ -20,6 +20,8 @@ export function tournamentToDb(t: Tournament): Record<string, unknown> {
     round_limit: t.roundLimit ?? null,
     streak_bonus: t.streakBonus ?? null,
     team_battle: t.teamBattle ?? null,
+    is_global: t.isGlobal ?? false,
+    participating_club_ids: t.participatingClubIds ?? [],
   };
 }
 
@@ -49,6 +51,8 @@ export function tournamentPatchToDb(patch: Partial<Tournament>): Record<string, 
   if ('roundLimit' in patch) out.round_limit = patch.roundLimit ?? null;
   if ('streakBonus' in patch) out.streak_bonus = patch.streakBonus ?? null;
   if ('teamBattle' in patch) out.team_battle = patch.teamBattle ?? null;
+  if ('isGlobal' in patch) out.is_global = patch.isGlobal ?? false;
+  if ('participatingClubIds' in patch) out.participating_club_ids = patch.participatingClubIds ?? [];
   return out;
 }
 
@@ -72,5 +76,7 @@ export function dbToTournament(row: Record<string, unknown>): Tournament {
     roundLimit: r.round_limit != null ? Number(r.round_limit) : (r.roundLimit != null ? Number(r.roundLimit) : undefined),
     streakBonus: r.streak_bonus != null ? Boolean(r.streak_bonus) : undefined,
     teamBattle: (r.team_battle && typeof r.team_battle === 'object') ? r.team_battle : undefined,
+    isGlobal: r.is_global != null ? Boolean(r.is_global) : undefined,
+    participatingClubIds: Array.isArray(r.participating_club_ids) ? r.participating_club_ids : undefined,
   };
 }

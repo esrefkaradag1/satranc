@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import { CHESSBOARD_NO_NOTATION, chessboardDomId } from '../../lib/chessBoardUi';
 import type { TournamentGame } from '../../lib/tournamentGames';
@@ -30,8 +30,23 @@ function PlayerStrip({ info, ms, onMove, flagged }: { info: PlayerInfo; ms: numb
   );
 }
 
+/** Tahta yalnızca konum değişince yeniden çizilir (saat her saniye güncellenirken tablet kasmasın). */
+const MiniBoard = memo(function MiniBoard({ gameId, fen, moves }: { gameId: string; fen: string; moves: string[] }) {
+  const positions = useMemo(() => replayPositions(moves), [moves]);
+  const options = useMemo(() => ({
+    id: chessboardDomId('tournament-mini', gameId),
+    position: fen,
+    boardOrientation: 'white' as const,
+    allowDragging: false,
+    darkSquareStyle: { backgroundColor: '#b58863' },
+    lightSquareStyle: { backgroundColor: '#f0d9b5' },
+    squareStyles: lastMoveStyles(positions[positions.length - 1]),
+    ...CHESSBOARD_NO_NOTATION,
+  }), [gameId, fen, positions]);
+  return <Chessboard options={options} />;
+}, (a, b) => a.gameId === b.gameId && a.fen === b.fen && a.moves.length === b.moves.length);
+
 function MiniGame({ game, player, onOpen, now }: { game: TournamentGame; player: LiveGamesGridProps['player']; onOpen: () => void; now: number }) {
-  const positions = useMemo(() => replayPositions(game.moves), [game.moves]);
   const { whiteMs, blackMs, turn } = liveClocks(game, now);
   const white = player(game.whiteStudentId);
   const black = player(game.blackStudentId);
@@ -45,18 +60,7 @@ function MiniGame({ game, player, onOpen, now }: { game: TournamentGame; player:
       {/* Lichess'teki gibi: siyah üstte, beyaz altta */}
       <PlayerStrip info={black} ms={blackMs} onMove={turn === 'b'} flagged={blackMs <= 0} />
       <div className="pointer-events-none">
-        <Chessboard
-          options={{
-            id: chessboardDomId('tournament-mini', game.id),
-            position: game.fen,
-            boardOrientation: 'white',
-            allowDragging: false,
-            darkSquareStyle: { backgroundColor: '#b58863' },
-            lightSquareStyle: { backgroundColor: '#f0d9b5' },
-            squareStyles: lastMoveStyles(positions[positions.length - 1]),
-            ...CHESSBOARD_NO_NOTATION,
-          }}
-        />
+        <MiniBoard gameId={game.id} fen={game.fen} moves={game.moves} />
       </div>
       <PlayerStrip info={white} ms={whiteMs} onMove={turn === 'w'} flagged={whiteMs <= 0} />
     </button>

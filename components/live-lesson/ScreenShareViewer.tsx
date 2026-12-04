@@ -6,7 +6,7 @@ import { Maximize2, Minimize2, MonitorUp } from 'lucide-react';
  * Öğrenci tarafı: antrenör ekran paylaşırken büyük izleme penceresi.
  * Küçültülebilir (tahtaya dönmek için); tarayıcı tam ekranı da açılabilir.
  */
-export const ScreenShareViewer: React.FC<{ stream: MediaStream }> = ({ stream }) => {
+export const ScreenShareViewer: React.FC<{ stream: MediaStream; sidebar?: React.ReactNode }> = ({ stream, sidebar }) => {
   const [minimized, setMinimized] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -59,7 +59,14 @@ export const ScreenShareViewer: React.FC<{ stream: MediaStream }> = ({ stream })
           </button>
         </div>
       </div>
-      <video ref={videoRef} className="flex-1 min-h-0 w-full object-contain bg-black" playsInline muted autoPlay />
+      <div className="flex flex-1 min-h-0">
+        <video ref={videoRef} className="flex-1 min-w-0 h-full object-contain bg-black" playsInline muted autoPlay />
+        {sidebar ? (
+          <aside className="shrink-0 w-40 sm:w-52 overflow-y-auto border-l border-white/10 bg-[#0f172a] p-2 flex flex-col gap-2">
+            {sidebar}
+          </aside>
+        ) : null}
+      </div>
     </div>,
     document.body,
   );

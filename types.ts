@@ -685,6 +685,10 @@ export interface Tournament {
   createdByRole: 'admin' | 'club';
   createdBy: string;
   branch?: string;
+  /** Yönetimin açtığı, tüm kulüplere görünen turnuva; katılım kulüplerin seçimine bağlıdır */
+  isGlobal?: boolean;
+  /** Genel turnuvaya katılmayı seçen kulüplerin id listesi */
+  participatingClubIds?: string[];
   participantIds?: string[];
   rounds?: TournamentRound[];
   standings?: Record<string, TournamentStanding>;

@@ -23,7 +23,7 @@ function needsDirector(t: Tournament, now: number): boolean {
 export function useArenaDirector(
   tournaments: Tournament[],
   onTournament: (t: Tournament) => void,
-  opts?: { allowWithoutLease?: boolean },
+  opts?: { allowWithoutLease?: boolean; tickMs?: number },
 ): void {
   const listRef = useRef(tournaments);
   listRef.current = tournaments;
@@ -31,6 +31,7 @@ export function useArenaDirector(
   cbRef.current = onTournament;
   const allowRef = useRef(!!opts?.allowWithoutLease);
   allowRef.current = !!opts?.allowWithoutLease;
+  const tickMs = opts?.tickMs ?? ARENA_TICK_MS;
 
   // Yalnızca aday kümesi değişince zamanlayıcıyı yeniden kur (her render'da değil).
   const key = tournaments
@@ -62,10 +63,10 @@ export function useArenaDirector(
       }
     };
     void tick();
-    const id = window.setInterval(() => void tick(), ARENA_TICK_MS);
+    const id = window.setInterval(() => void tick(), tickMs);
     return () => {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [key]);
+  }, [key, tickMs]);
 }

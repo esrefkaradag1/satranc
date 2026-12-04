@@ -9,12 +9,32 @@ export function formatClock(ms: number): string {
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
 }
 
+/**
+ * Sıra gelen tarafın saatinden düşülecek süre. Hamleyi yazan cihazın saati ile bu cihazın saati
+ * farklı olabildiğinden (saat kayması → yanlış süreler) süre, hamlenin BU cihaza ulaştığı andan
+ * itibaren yerel saatle sayılır. Sayfa ilk açıldığında (hamle zamanı bilinmiyorken) kayıtlı
+ * `turnStartedAt` yedek olarak kullanılır.
+ */
+const clockSync = new Map<string, { key: string; localAt: number; base: number }>();
+
+export function gameElapsedMs(game: TournamentGame, now: number): number {
+  if (game.status !== 'active' || !game.turnStartedAt) return 0;
+  const key = `${game.moves.length}|${game.turnStartedAt}`;
+  let entry = clockSync.get(game.id);
+  if (!entry || entry.key !== key) {
+    const first = !entry;
+    const t0 = new Date(game.turnStartedAt).getTime();
+    const localNow = Date.now();
+    entry = { key, localAt: localNow, base: first && Number.isFinite(t0) ? Math.max(0, localNow - t0) : 0 };
+    clockSync.set(game.id, entry);
+  }
+  return entry.base + Math.max(0, now - entry.localAt);
+}
+
 /** Sırası gelen tarafın saatinden son hamleden beri geçen süreyi düşer (oyuncu ekranıyla aynı hesap). */
 export function liveClocks(game: TournamentGame, now: number): { whiteMs: number; blackMs: number; turn: 'w' | 'b' } {
   const turn: 'w' | 'b' = (game.fen.split(' ')[1] as 'w' | 'b') || 'w';
-  const elapsed = game.status === 'active' && game.turnStartedAt
-    ? Math.max(0, now - new Date(game.turnStartedAt).getTime())
-    : 0;
+  const elapsed = gameElapsedMs(game, now);
   return {
     turn,
     whiteMs: turn === 'w' ? Math.max(0, game.whiteTimeMs - elapsed) : game.whiteTimeMs,

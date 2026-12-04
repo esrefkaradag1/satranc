@@ -49,7 +49,7 @@ export function sanToFigurine(san: string): string {
   if (s.startsWith('O-O')) return s;
 
   let out = s.replace(/=([NBRQK])/gi, (_, p: string) => `=${pieceLetterToFigurine(p)}`);
-  out = out.replace(/^([NBRQK])(?=[a-h1-8xO=])/i, (_, p: string) => pieceLetterToFigurine(p));
+  out = out.replace(/^([NBRQK])(?=[a-h1-8xO=])/, (_, p: string) => pieceLetterToFigurine(p));
   return out;
 }
 
@@ -72,7 +72,7 @@ export function parseSanFigurineSegments(san: string): SanFigurineSegment[] {
   const segments: SanFigurineSegment[] = [];
   let rest = s;
 
-  const lead = rest.match(/^([NBRQK])(?=[a-h1-8x])/i);
+  const lead = rest.match(/^([NBRQK])(?=[a-h1-8x])/);
   if (lead && isPieceLetter(lead[1]!)) {
     segments.push({ type: 'piece', letter: lead[1]!.toUpperCase() as PieceLetter });
     rest = rest.slice(lead[0].length);
