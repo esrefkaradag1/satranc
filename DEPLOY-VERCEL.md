@@ -47,7 +47,7 @@ Proje Supabase ve isteğe bağlı API anahtarları kullanıyorsa Vercel’de şu
 | `ADMIN_PASSWORD_HASH` | `ADMIN_PASSWORD` yerine özet (`pbkdf2$...`) | Hayır |
 | `SUPABASE_JWT_SECRET` | Supabase JWT gizli anahtarı — oturum belirteci imzası | Evet (Faz 2 için) |
 | `OPENROUTER_API_KEY` | OpenRouter API key — **yalnızca sunucu**, `VITE_` öneki koymayın | Hayır (AI özellikleri için) |
-| `OPENROUTER_MODEL` | Model adı (varsayılan `google/gemini-2.5-flash`) | Hayır |
+| `OPENROUTER_MODEL` | Model adı (varsayılan `google/gemini-3.5-flash`) | Hayır |
 | `AI_DAILY_REQUEST_LIMIT` | Sunucu geneli günlük AI istek tavanı (varsayılan 500) | Hayır |
 
 Not: `VITE_` ile başlayan değişkenler build sırasında koda gömülür; değiştirince yeniden deploy gerekir.

@@ -271,7 +271,7 @@ export function formatOpenRouterError(error: unknown): string {
       return "Yapay zekâ kredisi yetersiz. OpenRouter hesabına kredi yükleyin veya FEN'i elle girin.";
     }
     if (error.message.includes("404") || error.message.includes("No endpoints found")) {
-      return "Yapay zekâ modeli bulunamadı. Sunucuda OPENROUTER_MODEL=google/gemini-2.5-flash deneyin.";
+      return "Yapay zekâ modeli bulunamadı. Sunucuda OPENROUTER_MODEL=google/gemini-3.5-flash deneyin.";
     }
     if (/yapılandırılmamış|sınır|Çok fazla|Görsel/i.test(error.message)) {
       return error.message;
