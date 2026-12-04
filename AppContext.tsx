@@ -142,7 +142,8 @@ interface AppContextType {
   removeTransaction: (id: string) => void;
 
   attendanceRecords: AttendanceRecord[];
-  addAttendanceRecord: (record: Omit<AttendanceRecord, 'id'>) => void;
+  /** true: sunucuya yazıldı; false: yazılamadı (yalnızca yerelde kaldı) */
+  addAttendanceRecord: (record: Omit<AttendanceRecord, 'id'>) => Promise<boolean>;
   /** Yoklama kaydını siler (yanlış işaretlenen öğrencinin seçimi kaldırıldığında) */
   removeAttendanceRecord: (id: string) => void;
   
@@ -3545,7 +3546,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return next;
     });
     const sb = getServiceSupabase();
-    if (sb) try {
+    if (!sb) return !isSupabaseBackend();
+    try {
       const payload = attendanceRecordToDb(newRecord as unknown as Record<string, unknown>);
       const legacyPayload = attendanceRecordToDbLegacy(newRecord as unknown as Record<string, unknown>);
       const query = sb
@@ -3569,7 +3571,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               const { error: deleteError } = await sb.from('attendance_records').delete().in('id', duplicateIds);
               if (deleteError) console.error('Supabase attendance_records duplicate delete error:', deleteError);
             }
-            return;
+            return true;
           }
           if (isAttendancePgColumnError(error)) {
             const retry = await sb.from('attendance_records').update(legacyPayload).eq('id', existing.id);
@@ -3579,7 +3581,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 const { error: deleteError } = await sb.from('attendance_records').delete().in('id', duplicateIds);
                 if (deleteError) console.error('Supabase attendance_records duplicate legacy delete error:', deleteError);
               }
-              return;
+              return true;
             }
             console.error('Supabase attendance_records legacy update error:', retry.error);
           } else {
@@ -3587,10 +3589,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         } else {
           const { error } = await sb.from('attendance_records').insert(payload);
-          if (!error) return;
+          if (!error) return true;
           if (isAttendancePgColumnError(error)) {
             const retry = await sb.from('attendance_records').insert(legacyPayload);
-            if (!retry.error) return;
+            if (!retry.error) return true;
             console.error('Supabase attendance_records legacy insert error:', retry.error);
           } else {
             console.error('Supabase attendance_records insert error:', error);
@@ -3598,6 +3600,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     } catch (err) { console.error('Supabase attendance_records throw error:', err); }
+    return false;
   }, []);
 
   const addLesson = useCallback(async (lesson: Omit<Lesson, 'id'>) => {

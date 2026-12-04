@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
 import {
@@ -9,7 +10,7 @@ import {
   Settings2, Search, FolderOpen, GraduationCap, Pencil,
   ChevronFirst, ChevronLast, Play, Pause, Download, Zap, MoreVertical, HelpCircle, Minus, Focus,
   MousePointer2, PanelRight, Hand, Radio, Sparkles, 
-  MonitorUp,
+  MonitorUp, ArrowUpDown,
 } from 'lucide-react';
 import { SatrancEduLogo } from './brand/SatrancEduLogo';
 import { useStockfish } from '../hooks/useStockfish';
@@ -29,7 +30,7 @@ import {
 import { getRuntimeEnv } from '../runtimeEnv';
 import { PlatformWatchLinks } from './live-lesson/PlatformWatchLinks';
 import { ScreenShareViewer } from './live-lesson/ScreenShareViewer';
-import { useCoachScreenShare } from '../hooks/useCoachScreenShare';
+import { useCoachScreenShare, SCREEN_SHARE_UID } from '../hooks/useCoachScreenShare';
 import AgoraRTC, { type IAgoraRTCClient, type ICameraVideoTrack, type IMicrophoneAudioTrack, type IAgoraRTCRemoteUser } from 'agora-rtc-sdk-ng';
 import type { IVirtualBackgroundProcessor } from 'agora-extension-virtual-background';
 import {
@@ -376,11 +377,14 @@ function LiveLessonVideoPlayer({
   muted = false,
   className = '',
   camOff = false,
+  mirror = false,
 }: {
   stream: MediaStream | null;
   muted?: boolean;
   className?: string;
   camOff?: boolean;
+  /** Kendi kamera önizlemesi ayna gibi gösterilir (Meet/Zoom gibi); karşı taraf düz görür. */
+  mirror?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -420,6 +424,7 @@ function LiveLessonVideoPlayer({
     <video
       ref={videoRef}
       className={`${className} ${camOff ? 'opacity-40' : ''}`}
+      style={mirror ? { transform: 'scaleX(-1)' } : undefined}
       playsInline
       muted={muted}
       autoPlay
@@ -464,6 +469,7 @@ function ClassroomVideoTile({
             stream={tile.stream}
             muted={muted}
             camOff={tile.camOff}
+            mirror={tile.isSelf}
             className="w-full h-full object-cover"
           />
           {tile.camOff ? (
@@ -1362,6 +1368,14 @@ function ClassroomStudentVideoPanel({
 }
 
 /** Öğrenci id eşlemesi (UUID / Supabase bazen farklı tipte dönebilir) */
+/** Yerel takvim günü (YYYY-MM-DD); toISOString UTC verdiği için gece yarısı gün kayıyordu. */
+function localDateKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 function normalizeStudentId(id: string | null | undefined): string {
   if (id == null) return '';
   return String(id).trim();
@@ -2467,9 +2481,11 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
   /** Klavye F: tahtayı yalnızca yerelde çevir (oturumdaki koç tarafı değişmez) */
   const [lessonBoardViewFlipped, setLessonBoardViewFlipped] = useState(false);
 
+  // Koçta taraf değişince görünüm sıfırlanır; öğrencinin kendi çevirmesi korunur
+  // (koçun taraf güncellemeleri öğrencinin çevirdiği tahtayı geri çevirmesin).
   useEffect(() => {
-    setLessonBoardViewFlipped(false);
-  }, [coachSide]);
+    if (!isStudentView) setLessonBoardViewFlipped(false);
+  }, [coachSide, isStudentView]);
 
   const [arrows, setArrows] = useState<Array<{ startSquare: string; endSquare: string; color: string }>>([]);
   const [boardDrawRevision, setBoardDrawRevision] = useState(0);
@@ -2596,7 +2612,7 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
   }, [sessionMedia.rosterStudentIds, sessionMedia.pendingStudentIds, sessionMedia.admittedStudentIds, students, effectiveRoomName]);
 
   /** Antrenörün yayınlanan video akışı (ekran paylaşırken ekran görüntüsüdür). */
-  const coachScreenStream = remoteStreamsByUid['coach'] ?? null;
+  const coachScreenStream = remoteStreamsByUid[SCREEN_SHARE_UID] ?? null;
   const liveVideoTiles = useMemo(() => {
     const tiles: Array<{
       id: string;
@@ -2798,6 +2814,8 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
 
         client.removeAllListeners();
         client.on('user-published', async (user: IAgoraRTCRemoteUser, mediaType: 'audio' | 'video') => {
+          // Antrenör kendi ekran yayınını (ikinci bağlantı) tekrar indirmesin
+          if (!isStudentView && String(user.uid) === SCREEN_SHARE_UID) return;
           try {
             await client.subscribe(user, mediaType);
             if (mediaType === 'audio' && user.audioTrack) {
@@ -2843,6 +2861,7 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
         });
 
         for (const user of client.remoteUsers) {
+          if (!isStudentView && String(user.uid) === SCREEN_SHARE_UID) continue;
           try {
             if (user.hasVideo) {
               await client.subscribe(user, 'video');
@@ -3876,11 +3895,59 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
 
   const screenShare = useCoachScreenShare({
     clientRef: agoraClientRef,
-    cameraTrackRef: agoraLocalVideoTrackRef,
+    getJoinInfo: () => ({ appId: AGORA_APP_ID, channel: activeCallRoomRef.current }),
     roomKey: `${effectiveRoomId}|${showClassList}`,
     onActiveChange: (active) => { void pushSessionMediaRemote({ coachScreenSharing: active }); },
     onError: (msg) => showToast(msg, 'warning'),
   });
+
+  /**
+   * Ekran paylaşırken katılımcılar ayrı bir "açılır pencerede" (Document Picture-in-Picture) kenarda
+   * kalır; paylaşılan sekme/pencere üstünde de görünür (Meet gibi). Desteklenmeyen tarayıcıda
+   * uygulama içi yan şerit kullanılır.
+   */
+  const [pipWin, setPipWin] = useState<Window | null>(null);
+  const closePip = useCallback(() => {
+    setPipWin((w) => {
+      try { w?.close(); } catch { /* ignore */ }
+      return null;
+    });
+  }, []);
+  const openPip = useCallback(async () => {
+    const dpip = (window as unknown as { documentPictureInPicture?: { requestWindow: (o: { width: number; height: number }) => Promise<Window> } }).documentPictureInPicture;
+    if (!dpip) return;
+    try {
+      const w = await dpip.requestWindow({ width: 300, height: 560 });
+      for (const sheet of Array.from(document.styleSheets)) {
+        try {
+          const css = Array.from(sheet.cssRules).map((r) => r.cssText).join('\n');
+          const el = w.document.createElement('style');
+          el.textContent = css;
+          w.document.head.appendChild(el);
+        } catch {
+          if (sheet.href) {
+            const link = w.document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = sheet.href;
+            w.document.head.appendChild(link);
+          }
+        }
+      }
+      w.document.body.style.cssText = 'margin:0;background:#0f172a;';
+      w.addEventListener('pagehide', () => setPipWin(null));
+      setPipWin(w);
+    } catch {
+      /* kullanıcı reddetti / desteklenmiyor — yan şerit gösterilir */
+    }
+  }, []);
+  /** Pencere, paylaşım seçicisinden ÖNCE (kullanıcı tıklamasıyla) açılmalı; tarayıcı jest ister. */
+  const handleScreenShareToggle = useCallback(async () => {
+    if (!screenShare.sharing && screenShare.supported) await openPip();
+    await screenShare.toggle();
+  }, [screenShare, openPip]);
+  useEffect(() => {
+    if (pipWin && !screenShare.sharing && !screenShare.busy) closePip();
+  }, [pipWin, screenShare.sharing, screenShare.busy, closePip]);
 
   // Antrenör sekmesi paylaşım sırasında kapandıysa bayrak açık kalmasın.
   const staleScreenFlag = !isStudentView && !screenShare.sharing && !screenShare.busy && !!sessionMedia.coachScreenSharing;
@@ -4167,21 +4234,36 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
     [transactions],
   );
 
+  /** Yoklamayı (varsa özel ders paketine bağlı) kaydeder; başarı durumunu döndürür. */
+  const persistLiveAttendance = useCallback(
+    async (studentId: string, status: 'present' | 'absent' | 'late' | 'excused'): Promise<boolean> => {
+      const id = normalizeStudentId(studentId);
+      if (!id) return false;
+      const packageFields = resolveLiveAttendancePackageFields(id);
+      const ok = await addAttendanceRecord({
+        // UTC değil yerel gün: gece yarısından sonra yoklama önceki güne yazılmasın
+        date: localDateKey(new Date()),
+        studentId: id,
+        status,
+        teacherName: (auth && auth.role === 'coach' ? auth.coachName : undefined) || undefined,
+        lessonSummary: `Canlı ders: ${effectiveRoomName}`,
+        ...packageFields,
+      });
+      if (ok) attendanceRecordedRef.current.add(id);
+      else console.error('[LiveLesson] Yoklama sunucuya yazılamadı:', id, status);
+      return ok;
+    },
+    [addAttendanceRecord, auth, effectiveRoomName, resolveLiveAttendancePackageFields],
+  );
+
+  /** Derse alınan öğrenci için bir kez otomatik "var" kaydı. */
   const recordLiveAttendance = useCallback(
     (studentId: string) => {
       const id = normalizeStudentId(studentId);
       if (!id || attendanceRecordedRef.current.has(id)) return;
-      attendanceRecordedRef.current.add(id);
-      const packageFields = resolveLiveAttendancePackageFields(id);
-      void addAttendanceRecord({
-        date: new Date().toISOString().slice(0, 10),
-        studentId: id,
-        status: 'present',
-        lessonSummary: `Canlı ders: ${effectiveRoomName}`,
-        ...packageFields,
-      });
+      void persistLiveAttendance(id, 'present');
     },
-    [addAttendanceRecord, effectiveRoomName, resolveLiveAttendancePackageFields],
+    [persistLiveAttendance],
   );
 
   const setLiveAttendanceMark = useCallback(
@@ -4190,7 +4272,10 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
       if (!id || isStudentView) return;
       const marks = { ...(sessionMediaRef.current.attendanceMarks ?? {}), [id]: status };
       void pushSessionMediaRemote({ attendanceMarks: marks });
-      if (status === 'present' || status === 'late') recordLiveAttendance(id);
+      // Her işaretleme (var / geç / yok / izinli) gerçek durumuyla kaydedilir
+      void persistLiveAttendance(id, status).then((ok) => {
+        if (!ok) showToast('Yoklama sunucuya kaydedilemedi. Bağlantınızı kontrol edip tekrar deneyin.', 'error');
+      });
       const student = students.find((s) => normalizeStudentId(s.id) === id);
       if (student) {
         const dateLabel = new Date().toLocaleDateString('tr-TR');
@@ -4211,7 +4296,7 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
         }
       }
     },
-    [isStudentView, pushSessionMediaRemote, recordLiveAttendance, students, effectiveRoomName],
+    [isStudentView, pushSessionMediaRemote, persistLiveAttendance, showToast, students, effectiveRoomName],
   );
 
   const markAllLiveAttendance = useCallback(
@@ -4223,21 +4308,24 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
         if (id) marks[id] = status;
       }
       void pushSessionMediaRemote({ attendanceMarks: marks });
-      if (status === 'present') {
-        classroomRosterStudents.forEach((s) => recordLiveAttendance(s.id));
-      }
+      classroomRosterStudents.forEach((s) => { void persistLiveAttendance(s.id, status); });
     },
-    [classroomRosterStudents, isStudentView, pushSessionMediaRemote, recordLiveAttendance],
+    [classroomRosterStudents, isStudentView, pushSessionMediaRemote, persistLiveAttendance],
   );
 
   const saveLiveAttendance = useCallback(async () => {
-    if (isStudentView || classroomRosterStudents.length === 0) return;
+    if (isStudentView) return;
+    if (classroomRosterStudents.length === 0) {
+      setAttendanceSaveToast('Kaydedilecek öğrenci yok (ders listesi boş).');
+      window.setTimeout(() => setAttendanceSaveToast(null), 3500);
+      return;
+    }
     setAttendanceSaving(true);
     setAttendanceSaveToast(null);
-    const today = new Date().toISOString().slice(0, 10);
     const marks = sessionMedia.attendanceMarks ?? {};
     const admitted = sessionMedia.admittedStudentIds ?? [];
     const pending = sessionMedia.pendingStudentIds ?? [];
+    let failed = 0;
     try {
       for (const s of classroomRosterStudents) {
         const sid = normalizeStudentId(s.id);
@@ -4248,28 +4336,22 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
         const status: 'present' | 'absent' | 'late' | 'excused' =
           marks[sid] ??
           (resolved === 'present' || resolved === 'late' || resolved === 'excused' ? resolved : 'absent');
-        const packageFields = resolveLiveAttendancePackageFields(sid);
-        await addAttendanceRecord({
-          date: today,
-          studentId: sid,
-          status,
-          lessonSummary: `Canlı ders: ${effectiveRoomName}`,
-          ...packageFields,
-        });
-        attendanceRecordedRef.current.add(sid);
+        if (!(await persistLiveAttendance(sid, status))) failed += 1;
       }
-      setAttendanceSaveToast('Yoklama kaydedildi');
-      window.setTimeout(() => setAttendanceSaveToast(null), 3500);
+      setAttendanceSaveToast(
+        failed === 0
+          ? 'Yoklama kaydedildi'
+          : `${failed} öğrencinin yoklaması sunucuya yazılamadı. Tekrar deneyin.`,
+      );
+      window.setTimeout(() => setAttendanceSaveToast(null), failed === 0 ? 3500 : 7000);
     } finally {
       setAttendanceSaving(false);
     }
   }, [
-    addAttendanceRecord,
     classroomRosterStudents,
-    effectiveRoomName,
     isStudentView,
+    persistLiveAttendance,
     remoteStreamsByUid,
-    resolveLiveAttendancePackageFields,
     sessionMedia.admittedStudentIds,
     sessionMedia.attendanceMarks,
     sessionMedia.pendingStudentIds,
@@ -6021,9 +6103,10 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
       if (!ok) setMoveHintSquare(sourceSquare);
       return ok;
     },
+    // Tablet/dokunmatikte de sürükle-bırak açık (tıkla-oyna da çalışmaya devam eder);
+    // yanlışlıkla sürüklemeyi dragActivationDistance eşiği engeller.
     allowDragging:
-      !prefersCoarsePointer
-      && (isStudentView ? playSide != null : drawingTool === 'mouse')
+      (isStudentView ? playSide != null : drawingTool === 'mouse')
       && boardExploreMode,
     /** Dokunmatikte sürükleme yerine tap-to-move; yüksek eşik yanlışlıkla sürüklemeyi azaltır */
     dragActivationDistance: prefersCoarsePointer ? 24 : 8,
@@ -7206,7 +7289,7 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
               onToggleBlur={() => toggleCameraBackgroundBlur()}
               screenShare={
                 !isStudentView && screenShare.supported
-                  ? { active: screenShare.sharing, busy: screenShare.busy || mediaLoading, onToggle: () => void screenShare.toggle() }
+                  ? { active: screenShare.sharing, busy: screenShare.busy || mediaLoading, onToggle: () => void handleScreenShareToggle() }
                   : undefined
               }
               speakFloorSlot={
@@ -8498,7 +8581,7 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
               {!isStudentView && screenShare.supported ? (
                 <button
                   type="button"
-                  onClick={() => void screenShare.toggle()}
+                  onClick={() => void handleScreenShareToggle()}
                   disabled={screenShare.busy || mediaLoading}
                   title={screenShare.sharing ? 'Ekran paylaşımını durdur' : 'Ekran paylaş'}
                   aria-label={screenShare.sharing ? 'Ekran paylaşımını durdur' : 'Ekran paylaş'}
@@ -8530,6 +8613,15 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
                   {vbApplying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Focus className="w-4 h-4" />}
                 </button>
               ) : null}
+              <button
+                type="button"
+                onClick={() => setLessonBoardViewFlipped((v) => !v)}
+                title={isStudentView ? 'Tahtayı çevir (yalnızca sizin ekranınızda) — F' : 'Tahtayı çevir — F'}
+                aria-label="Tahtayı çevir"
+                className={`w-9 h-9 flex items-center justify-center rounded-lg transition-colors ${lessonBoardViewFlipped ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/25' : 'bg-slate-700/80 text-slate-300 hover:bg-slate-600/80'}`}
+              >
+                <ArrowUpDown className="w-4 h-4" />
+              </button>
               {!isStudentView ? (
                 <button
                   type="button"
@@ -8982,16 +9074,38 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
           sidebar={liveVideoTiles.map((tile) => (
             <ClassroomVideoTile
               key={tile.id}
-              /** Antrenörün yayını ekran olduğundan koç kutusunda akış yerine isim gösterilir */
-              tile={tile.role === 'coach' ? { ...tile, stream: null, camOff: false } : tile}
-              muted={tile.isSelf || tile.role === 'coach'}
+              tile={tile}
+              muted={tile.isSelf}
               className="w-full aspect-video rounded-lg shrink-0"
               labelClassName="text-[9px]"
             />
           ))}
         />
       ) : null}
-      {!isStudentView && screenShare.sharing ? (
+      {!isStudentView && screenShare.sharing && pipWin
+        ? createPortal(
+            <div className="flex flex-col gap-2 p-2 min-h-screen bg-[#0f172a]">
+              <button
+                type="button"
+                onClick={() => void screenShare.stop()}
+                className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-500"
+              >
+                Paylaşımı durdur
+              </button>
+              {liveVideoTiles.map((tile) => (
+                <ClassroomVideoTile
+                  key={tile.id}
+                  tile={tile}
+                  muted={tile.isSelf}
+                  className="w-full aspect-video rounded-lg shrink-0"
+                  labelClassName="text-[10px]"
+                />
+              ))}
+            </div>,
+            pipWin.document.body,
+          )
+        : null}
+      {!isStudentView && screenShare.sharing && !pipWin ? (
         <aside className="fixed right-3 top-16 bottom-3 z-[109] w-44 overflow-y-auto rounded-xl border border-white/10 bg-[#0f172a]/95 p-2 flex flex-col gap-2 shadow-2xl">
           {liveVideoTiles.map((tile) => (
             <ClassroomVideoTile

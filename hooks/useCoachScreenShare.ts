@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
-import AgoraRTC, { type IAgoraRTCClient, type ICameraVideoTrack, type ILocalVideoTrack } from 'agora-rtc-sdk-ng';
+import AgoraRTC, { type IAgoraRTCClient, type ILocalVideoTrack } from 'agora-rtc-sdk-ng';
+
+/** Ekran yayınının Agora kullanıcı kimliği; öğrenci tarafı bu kimlikten ekranı ayırt eder. */
+export const SCREEN_SHARE_UID = 'coach-screen';
 
 interface Options {
+  /** Ana (kamera + mikrofon) bağlantısı; yalnızca bağlı olup olmadığına bakılır */
   clientRef: MutableRefObject<IAgoraRTCClient | null>;
-  cameraTrackRef: MutableRefObject<ICameraVideoTrack | null>;
+  /** Ana bağlantının girdiği kanal ve uygulama kimliği */
+  getJoinInfo: () => { appId: string; channel: string | null };
   /** Oda değişince / dersten çıkınca paylaşım kapatılır */
   roomKey: string;
   /** Paylaşım durumu değişti (öğrencilere bildirmek için) */
@@ -12,61 +17,65 @@ interface Options {
 }
 
 /**
- * Antrenörün ekran paylaşımı. Agora'da istemci başına tek video yayını olabildiğinden
- * paylaşım boyunca kamera yayından çekilir, paylaşım bitince geri yayınlanır (mikrofon hep açık kalır).
+ * Antrenörün ekran paylaşımı. Agora'da bir bağlantı tek video yayınlayabildiğinden ekran,
+ * AYNI kanala ikinci bir bağlantıyla (`coach-screen`) yayınlanır: kamera ve mikrofon
+ * hiç dokunulmadan açık kalır, öğrenciler hem ekranı hem antrenörün kamerasını görür.
  */
-export function useCoachScreenShare({ clientRef, cameraTrackRef, roomKey, onActiveChange, onError }: Options) {
+export function useCoachScreenShare({ clientRef, getJoinInfo, roomKey, onActiveChange, onError }: Options) {
   const [sharing, setSharing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const screenClientRef = useRef<IAgoraRTCClient | null>(null);
   const screenTrackRef = useRef<ILocalVideoTrack | null>(null);
   const busyRef = useRef(false);
   const onActiveChangeRef = useRef(onActiveChange);
   onActiveChangeRef.current = onActiveChange;
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const getJoinInfoRef = useRef(getJoinInfo);
+  getJoinInfoRef.current = getJoinInfo;
 
   const supported = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia;
 
-  const republishCamera = useCallback(async () => {
-    const client = clientRef.current;
-    const camera = cameraTrackRef.current;
-    if (!client || !camera || client.connectionState !== 'CONNECTED') return;
-    // Kapalı (disabled) track yayınlanamaz: geçici aç, yayınla, eski durumuna döndür.
-    const wasEnabled = camera.enabled;
-    if (!wasEnabled) await camera.setEnabled(true);
-    await client.publish(camera);
-    if (!wasEnabled) await camera.setEnabled(false);
-  }, [clientRef, cameraTrackRef]);
-
-  const stop = useCallback(async () => {
-    const screen = screenTrackRef.current;
-    if (!screen) return;
+  const teardown = useCallback(async () => {
+    const track = screenTrackRef.current;
+    const client = screenClientRef.current;
     screenTrackRef.current = null;
-    setSharing(false);
-    onActiveChangeRef.current(false);
+    screenClientRef.current = null;
     try {
-      await clientRef.current?.unpublish(screen);
+      if (track && client) await client.unpublish(track);
     } catch {
       /* bağlantı kapanmış olabilir */
     }
-    screen.close();
     try {
-      await republishCamera();
+      track?.close();
     } catch {
-      onErrorRef.current('Kamera yeniden açılamadı. Dersten çıkıp tekrar girin.');
+      /* ignore */
     }
-  }, [clientRef, republishCamera]);
+    try {
+      await client?.leave();
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const stop = useCallback(async () => {
+    if (!screenTrackRef.current && !screenClientRef.current) return;
+    setSharing(false);
+    onActiveChangeRef.current(false);
+    await teardown();
+  }, [teardown]);
 
   const start = useCallback(async () => {
-    const client = clientRef.current;
-    if (!client || client.connectionState !== 'CONNECTED') {
+    const main = clientRef.current;
+    const { appId, channel } = getJoinInfoRef.current();
+    if (!main || main.connectionState !== 'CONNECTED' || !channel) {
       onErrorRef.current('Görüntü bağlantısı henüz hazır değil.');
       return;
     }
-    let screen: ILocalVideoTrack;
+    let track: ILocalVideoTrack;
     try {
       // 'detail': satranç tahtası ve yazılar net kalsın.
-      screen = await AgoraRTC.createScreenVideoTrack(
+      track = await AgoraRTC.createScreenVideoTrack(
         { encoderConfig: '1080p_1', optimizationMode: 'detail' },
         'disable',
       );
@@ -78,28 +87,23 @@ export function useCoachScreenShare({ clientRef, cameraTrackRef, roomKey, onActi
       }
       return;
     }
+    const screenClient = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
     try {
-      const camera = cameraTrackRef.current;
-      if (camera) {
-        try {
-          await client.unpublish(camera);
-        } catch {
-          /* yayında değilse sorun yok */
-        }
-      }
-      await client.publish(screen);
+      await screenClient.join(appId, channel, null, SCREEN_SHARE_UID);
+      await screenClient.publish(track);
     } catch {
-      screen.close();
-      await republishCamera().catch(() => undefined);
+      try { track.close(); } catch { /* ignore */ }
+      try { await screenClient.leave(); } catch { /* ignore */ }
       onErrorRef.current('Ekran paylaşımı yayınlanamadı.');
       return;
     }
-    screenTrackRef.current = screen;
+    screenClientRef.current = screenClient;
+    screenTrackRef.current = track;
     // Tarayıcının kendi "Paylaşımı durdur" düğmesi
-    screen.on('track-ended', () => { void stop(); });
+    track.on('track-ended', () => { void stop(); });
     setSharing(true);
     onActiveChangeRef.current(true);
-  }, [clientRef, cameraTrackRef, republishCamera, stop]);
+  }, [clientRef, stop]);
 
   const toggle = useCallback(async () => {
     if (busyRef.current) return;
@@ -116,13 +120,10 @@ export function useCoachScreenShare({ clientRef, cameraTrackRef, roomKey, onActi
 
   // Oda değişirse ya da ekran kapanırsa yakalamayı mutlaka bırak (tarayıcı kaydı sürmesin).
   useEffect(() => () => {
-    const screen = screenTrackRef.current;
-    if (!screen) return;
-    screenTrackRef.current = null;
+    if (!screenTrackRef.current && !screenClientRef.current) return;
     setSharing(false);
-    void clientRef.current?.unpublish(screen).catch(() => undefined);
-    screen.close();
-  }, [roomKey, clientRef]);
+    void teardown();
+  }, [roomKey, teardown]);
 
   return { sharing, busy, supported, toggle, stop };
 }
