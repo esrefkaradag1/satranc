@@ -1,7 +1,7 @@
 import type { DemoApplication, DemoApplicationStatus } from '../lib/demoApplicationTypes';
 import { DEMO_APPLICATIONS_UPDATED_EVENT } from '../lib/demoApplicationTypes';
 import { formatPersonName } from '../lib/personNameUtils';
-import { getServiceSupabase, isSupabaseBackend, supabase } from './supabase';
+import { getServiceSupabase, hasSessionToken, isSupabaseBackend, supabase } from './supabase';
 
 const TABLE = 'demo_applications';
 const LOCAL_KEY = 'netchess_demo_applications_v1';
@@ -153,6 +153,29 @@ export async function createDemoApplicationAsync(input: {
   const phone = normalizeDemoPhone(input.phone);
   if (!clubName || !contactPerson || phone.length < 10) {
     throw new Error('Kulüp, yetkili ve geçerli telefon zorunludur.');
+  }
+
+  // Giriş yapmamış ziyaretçi (ana site formu): RLS tabloyu açmaz; kayıt sunucuda yapılır.
+  // Başarısızlıkta hata fırlatılır — ziyaretçiye sahte "gönderildi" gösterilmez.
+  if (isSupabaseBackend() && !hasSessionToken()) {
+    const res = await fetch('/api/submit-application', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ demoApplication: { clubName, contactPerson, phone } }),
+    });
+    const body = (await res.json().catch(() => ({}))) as { id?: string; applicationNo?: string; error?: string };
+    if (!res.ok || !body.applicationNo) throw new Error(body.error || 'Demo talebi gönderilemedi.');
+    const now = new Date().toISOString();
+    return {
+      id: body.id || genId(),
+      applicationNo: body.applicationNo,
+      status: 'pending',
+      clubName,
+      contactPerson,
+      phone,
+      createdAt: now,
+      updatedAt: now,
+    };
   }
 
   const localDup = readLocal().find(
