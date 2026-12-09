@@ -1642,7 +1642,8 @@ function clubToDb(club: Club): Record<string, unknown> {
     login_username: club.loginUsername ?? null,
     role_id: club.roleId ?? null,
     leaderboard_points: club.leaderboardPoints ?? null,
-    logo_url: club.logoUrl ?? null,
+    // logo_url sütunu eski veritabanlarında olmayabilir; yalnızca logo varsa gönder.
+    ...(club.logoUrl ? { logo_url: club.logoUrl } : {}),
     profile: club.profile ?? null,
   };
 }
