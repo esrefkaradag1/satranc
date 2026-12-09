@@ -44,6 +44,8 @@ export interface StudyChatMessage {
 
 export interface Study {
   id: string;
+  /** Sahip kulüp. '' = ortak/yönetici içeriği (eski kayıtlar); undefined = veritabanında sütun yok. */
+  clubId?: string;
   title: string;
   emoji: string;
   description: string;

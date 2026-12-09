@@ -31,6 +31,24 @@ function tokenExpiryMs(token: string): number | null {
   }
 }
 
+/**
+ * Oturumun kulüp kapsamı: kulüp/antrenör girişinde belirteçteki club_id. Yönetici, öğrenci/veli ya da
+ * kulübü olmayan antrenör için clubId boştur (kapsam uygulanmaz). Çalışma/bulmaca sahipliği filtresi kullanır.
+ */
+export function readSessionScope(): { role?: string; clubId?: string } {
+  try {
+    const token = readSessionToken();
+    const payload = token?.split('.')[1];
+    if (!payload) return {};
+    const c = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as { app_role?: string; club_id?: string | null };
+    const role = c.app_role;
+    const clubId = (role === 'club' || role === 'coach') && c.club_id ? String(c.club_id) : undefined;
+    return { role, clubId };
+  } catch {
+    return {};
+  }
+}
+
 /** Geçerli (süresi dolmamış) oturum belirteci; yoksa null. */
 export function readSessionToken(): string | null {
   try {

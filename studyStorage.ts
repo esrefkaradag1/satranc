@@ -4,7 +4,8 @@
  * localStorage cache kullanılmaz; canlı ve local aynı DB kaydını gösterir.
  */
 import type { Study } from './lib/studyTypes';
-import { getServiceSupabase, isSupabaseBackend, supabase } from './services/supabase';
+import { getServiceSupabase, isSupabaseBackend, readSessionScope, supabase } from './services/supabase';
+import { visibleForClubScope } from './lib/clubOwnership';
 import { migrateChapter, normalizeStudentPlaysColor } from './lib/studyUtils';
 
 const TABLE = 'chess_studies';
@@ -30,6 +31,7 @@ function clearLegacyLocalCaches() {
 function rowToStudy(row: any): Study {
   return {
     id:               row.id,
+    clubId:           'club_id' in row ? String(row.club_id ?? '') : undefined,
     title:            row.title ?? '',
     emoji:            row.emoji ?? '♟️',
     description:      row.description ?? '',
@@ -66,6 +68,7 @@ function rowToStudy(row: any): Study {
 let _hasCategoryIdColumn: boolean | null = null;
 let _hasPracticeLogsColumn: boolean | null = null;
 let _hasSharedWithCoachColumn: boolean | null = null;
+let _hasClubIdColumn: boolean | null = null;
 
 function isPgColumnError(err: unknown): boolean {
   const e = err as { status?: number; code?: string; message?: string };
@@ -88,6 +91,8 @@ function detectOptionalColumnsFromRow(row: Record<string, unknown>): void {
   else if (_hasCategoryIdColumn === null) _hasCategoryIdColumn = false;
   if ('practice_logs' in row) _hasPracticeLogsColumn = true;
   else if (_hasPracticeLogsColumn === null) _hasPracticeLogsColumn = false;
+  if ('club_id' in row) _hasClubIdColumn = true;
+  else if (_hasClubIdColumn === null) _hasClubIdColumn = false;
   if ('shared_with_coach' in row) _hasSharedWithCoachColumn = true;
   else if (_hasSharedWithCoachColumn === null) _hasSharedWithCoachColumn = false;
 }
@@ -120,6 +125,11 @@ function studyToRow(s: Study) {
     created_at:        s.createdAt,
     updated_at:        s.updatedAt ?? now,
   };
+  if (_hasClubIdColumn !== false) {
+    // Mevcut sahiplik korunur; yeni içeriği kulüp/antrenör oturumu kendi kulübüne damgalar.
+    const owner = s.clubId || readSessionScope().clubId;
+    if (owner) row.club_id = owner;
+  }
   if (_hasSharedWithCoachColumn !== false) {
     row.shared_with_coach = s.sharedWithCoach === true;
   }
@@ -146,6 +156,7 @@ async function upsertStudyRow(
     if (col === 'category_id') _hasCategoryIdColumn = false;
     else if (col === 'practice_logs') _hasPracticeLogsColumn = false;
     else if (col === 'shared_with_coach') _hasSharedWithCoachColumn = false;
+    else if (col === 'club_id') _hasClubIdColumn = false;
     else break;
     row = studyToRow(study);
     ({ error } = await client.from(TABLE).upsert(row, { onConflict: 'id' }));
@@ -162,10 +173,14 @@ export async function loadStudiesAsync(): Promise<Study[]> {
   if (!isSupabaseBackend()) return [];
   try {
     const client = getServiceSupabase() ?? supabase;
-    const { data, error } = await client
-      .from(TABLE)
-      .select('*')
-      .order('created_at', { ascending: true });
+    const scopeClubId = readSessionScope().clubId;
+    let { data, error } = scopeClubId
+      ? await client.from(TABLE).select('*').eq('club_id', scopeClubId).order('created_at', { ascending: true })
+      : await client.from(TABLE).select('*').order('created_at', { ascending: true });
+    if (error && scopeClubId) {
+      // club_id sütunu henüz yok (migration çalışmadı): filtresiz yükle.
+      ({ data, error } = await client.from(TABLE).select('*').order('created_at', { ascending: true }));
+    }
     if (error) {
       console.warn('[StudyStorage] load error:', error.message);
       return [];
@@ -173,7 +188,8 @@ export async function loadStudiesAsync(): Promise<Study[]> {
     if (data?.[0] && typeof data[0] === 'object') {
       detectOptionalColumnsFromRow(data[0] as Record<string, unknown>);
     }
-    return (data ?? []).filter(Boolean).map(rowToStudy);
+    const scope = readSessionScope().clubId;
+    return (data ?? []).filter(Boolean).map(rowToStudy).filter((s) => visibleForClubScope(s.clubId, scope));
   } catch (e) {
     console.warn('[StudyStorage] load failed:', e);
     return [];
@@ -257,6 +273,7 @@ export function subscribeToStudies(callback: (studies: Study[]) => void): () => 
         const row = payload.new as Record<string, unknown> | null;
         if (!row) return;
         const updated = rowToStudy(row);
+        if (!visibleForClubScope(updated.clubId, readSessionScope().clubId)) return;
         const idx = list.findIndex((s) => s.id === updated.id);
         cache = idx === -1 ? [...list, updated] : list.map((s, i) => (i === idx ? updated : s));
       }

@@ -144,6 +144,8 @@ const WhatsAppManagement: React.FC = () => {
     showToast,
   } = useApp();
   const showStudentCounts = canShowStudentCounts(auth);
+  /** Kulüp/antrenör oturumu: cihaz, kredi, API ve otomatik kurallar ortak (yönetici) ayarıdır; kulüp yalnızca kendi şubesinin kayıtlarını görür. */
+  const clubScoped = auth?.role === 'club' || auth?.role === 'coach';
 
   const [view, setView] = useState<View>('home');
   const [branchOffice, setBranchOffice] = useState(activeClubBranch || branchOffices[0] || '');
@@ -207,16 +209,23 @@ const WhatsAppManagement: React.FC = () => {
     [logs, serverLogs, deliveryCache],
   );
 
-  const stats = useMemo(() => whatsAppStats(allMergedLogs), [allMergedLogs]);
+  /** Kulüp oturumunda yalnızca kendi şubelerinin kayıtları (şubesiz kayıtlar ortak/yönetici kaydıdır, gösterilmez). */
+  const visibleLogs = useMemo(() => {
+    if (!clubScoped) return allMergedLogs;
+    const own = new Set(branchOffices.map((o) => normalizeClubKey(o)));
+    return allMergedLogs.filter((log) => !!log.branchOffice && own.has(normalizeClubKey(log.branchOffice)));
+  }, [allMergedLogs, clubScoped, branchOffices]);
+
+  const stats = useMemo(() => whatsAppStats(visibleLogs), [visibleLogs]);
 
   const mergedLogs = useMemo(() => {
-    if (!branchOffice) return allMergedLogs;
+    if (!branchOffice) return visibleLogs;
     const officeKey = normalizeClubKey(branchOffice);
-    return allMergedLogs.filter((log) => {
-      if (!log.branchOffice) return true;
+    return visibleLogs.filter((log) => {
+      if (!log.branchOffice) return !clubScoped;
       return normalizeClubKey(log.branchOffice) === officeKey;
     });
-  }, [allMergedLogs, branchOffice]);
+  }, [visibleLogs, branchOffice, clubScoped]);
   const officeStudents = useMemo(
     () => activeStudentsForNotifications(
       students.filter((s) => !branchOffice || normalizeClubKey(s.branchOffice ?? '') === normalizeClubKey(branchOffice)),
@@ -950,7 +959,7 @@ const WhatsAppManagement: React.FC = () => {
                 { id: 'qr' as View, label: 'QR Okut', icon: <QrCode className="w-3.5 h-3.5" />, onClick: () => void loadQr() },
                 { id: 'auto' as View, label: 'Otomatik', icon: <MessageCircle className="w-3.5 h-3.5" /> },
                 { id: 'api' as View, label: 'API', icon: <Settings className="w-3.5 h-3.5" />, accent: true },
-              ]).map((b) => (
+              ]).filter((b) => !clubScoped || b.id === 'home').map((b) => (
                 <button
                   key={b.label}
                   type="button"
@@ -980,6 +989,7 @@ const WhatsAppManagement: React.FC = () => {
                 {branchOffices.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             </div>
+            {!clubScoped ? (
             <div className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${
               apiStatus.connected
                 ? 'border-[#25D366]/40 bg-[#25D366]/10 text-[#25D366]'
@@ -991,12 +1001,13 @@ const WhatsAppManagement: React.FC = () => {
                 <RefreshCw className={`w-3 h-3 ${statusLoading ? 'animate-spin' : ''}`} />
               </button>
             </div>
-            {!config.enabled ? (
+            ) : null}
+            {!clubScoped && !config.enabled ? (
               <span className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-200">
                 Otomatik gönderim kapalı
               </span>
             ) : null}
-            {account && typeof account.wpCredit === 'number' ? (
+            {!clubScoped && account && typeof account.wpCredit === 'number' ? (
               <span
                 className={`rounded-xl border px-3 py-2 text-[11px] font-bold ${
                   account.wpCredit > 20
@@ -1009,7 +1020,7 @@ const WhatsAppManagement: React.FC = () => {
               </span>
             ) : null}
           </div>
-          {apiStatus.error ? (
+          {!clubScoped && apiStatus.error ? (
             <p className="mt-3 text-[11px] text-amber-200/90 line-clamp-2" title={apiStatus.error}>{apiStatus.error}</p>
           ) : null}
         </div>
@@ -1042,7 +1053,7 @@ const WhatsAppManagement: React.FC = () => {
       {view === 'home' && (
         <>
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {MODULE_TILES.map((tile) => (
+          {MODULE_TILES.filter((tile) => !clubScoped || (tile.id !== 'api' && tile.id !== 'auto')).map((tile) => (
             <button
               key={tile.id}
               type="button"
@@ -1060,7 +1071,8 @@ const WhatsAppManagement: React.FC = () => {
 
         <WhatsAppMessageFeed
           logs={mergedLogs}
-          totalLogs={allMergedLogs.length}
+          totalLogs={visibleLogs.length}
+          clubScoped={clubScoped}
           branchLabel={branchOffice}
           students={students}
           loading={serverLogsLoading}
@@ -1343,7 +1355,7 @@ Mesajınızı buraya yazın.
       )}
 
       {/* Bildirim kanalları */}
-      {view === 'auto' && (
+      {view === 'auto' && !clubScoped && (
         <Panel title="Bildirim Kanalları">
           <p className="text-sm text-slate-400 mb-2">
             Her olay için bildirimin nereye gideceğini seçin: WhatsApp, veli paneli bildirim ekranı, ikisi birden veya kapalı.
@@ -1415,7 +1427,8 @@ Mesajınızı buraya yazın.
       {view === 'logs' && (
         <WhatsAppMessageFeed
           logs={mergedLogs}
-          totalLogs={allMergedLogs.length}
+          totalLogs={visibleLogs.length}
+          clubScoped={clubScoped}
           branchLabel={branchOffice}
           students={students}
           loading={serverLogsLoading}
@@ -1427,7 +1440,7 @@ Mesajınızı buraya yazın.
       )}
 
       {/* API */}
-      {view === 'api' && (
+      {view === 'api' && !clubScoped && (
         <Panel title="API Ayarları — WaMessage">
           <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-50 space-y-2">
             <p className="font-bold">Kişisel WP — kurulum</p>
@@ -1612,7 +1625,7 @@ Mesajınızı buraya yazın.
       )}
 
       {/* QR */}
-      {view === 'qr' && (
+      {view === 'qr' && !clubScoped && (
         <Panel title="Cihaz Bağlantısı (QR / telefon kodu)">
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-[11px] leading-snug text-amber-50 space-y-1">
             <p className="font-bold">Mesajlar “Gönderildi” görünüp telefonlara ulaşmıyorsa</p>
@@ -1876,8 +1889,10 @@ const WhatsAppMessageFeed: React.FC<{
   onCheckDelivery?: () => void;
   checkingDelivery?: boolean;
   showAll?: boolean;
+  /** Kulüp oturumu: cihaz/QR yönergeleri gizlenir. */
+  clubScoped?: boolean;
 }> = ({
-  logs, totalLogs, branchLabel, students = [], loading, onRefresh, onOpenAll, onCheckDelivery, checkingDelivery, showAll,
+  logs, totalLogs, branchLabel, students = [], loading, onRefresh, onOpenAll, onCheckDelivery, checkingDelivery, showAll, clubScoped,
 }) => {
   const displayLogs = showAll ? logs : logs.slice(0, 100);
   const queuedCount = displayLogs.filter((log) => log.deliveryState === 'queued').length;
@@ -1930,11 +1945,13 @@ const WhatsAppMessageFeed: React.FC<{
           <p className="text-[11px] font-bold text-amber-100">
             {queuedCount} mesaj sağlayıcı kuyruğunda bekliyor — telefonlara iletilmedi.
           </p>
+          {!clubScoped ? (
           <p className="mt-1 text-[11px] leading-snug text-amber-200/90">
             Cihaz, API’de bağlı görünse de mesajları iletmiyor olabilir. Bu panelde <b>QR Okut</b> →{' '}
             <b>“Cihazı sıfırla ve yeniden bağla”</b> ile eski cihaz kaydını silip yeni kod/QR alın. Kuyrukta
             kalan mesajlar iletilmez — bağlantı düzelince yeniden gönderin ve “Teslim durumu” ile doğrulayın.
           </p>
+          ) : null}
         </div>
       ) : null}
 

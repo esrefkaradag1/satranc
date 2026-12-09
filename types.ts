@@ -461,6 +461,8 @@ export interface AttendanceRecord {
 
 export interface Puzzle {
   id: string;
+  /** Sahip kulüp. '' = ortak/yönetici içeriği; undefined = veritabanında sütun yok. */
+  clubId?: string;
   fen: string;
   solution: string[];
   title: string;

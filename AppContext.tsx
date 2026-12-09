@@ -20,7 +20,8 @@ import {
 } from './lib/orgScope';
 import { Student, StudentLessonLogEntry, Transaction, Lesson, Puzzle, HomeworkAssignment, HomeworkPuzzleAttempt, HomeworkSubmission, InventoryItem, GalleryItem, ActivityLog, AttendanceRecord, AuthUser, ScheduleEntry, ScheduleEntryStatus, Coach, Club, PerformanceAnalysis, CoachAiReport, Tournament, StudentDailyTarget, DisciplineBranch, LessonPackage, TrainingGroup, AppRole } from './types';
 import { MOCK_STUDENTS } from './constants';
-import { canWriteSupabase, getServiceSupabase, hasSessionToken, isSupabaseBackend, readSessionToken, SESSION_TOKEN_KEY, supabase } from './services/supabase';
+import { canWriteSupabase, getServiceSupabase, hasSessionToken, isSupabaseBackend, readSessionScope, readSessionToken, SESSION_TOKEN_KEY, supabase } from './services/supabase';
+import { visibleForClubScope } from './lib/clubOwnership';
 import { homeworkAssigneesOverlap } from './lib/homeworkPanelUtils';
 import { homeworkAssignmentCategory } from './lib/homeworkStatsBuilders';
 import { looksLikeLichessPuzzleId, materializeLichessPuzzleRecord } from './lib/puzzlePlayUtils';
@@ -1143,6 +1144,7 @@ function dbToPuzzle(row: Record<string, unknown>): Puzzle {
         : undefined,
     source: (row.source as Puzzle['source'])
       ?? (lichessRaw != null ? 'lichess' : 'custom'),
+    clubId: 'club_id' in row ? String(row.club_id ?? '') : undefined,
   };
   return materializeLichessPuzzleRecord(base);
 }
@@ -1167,6 +1169,7 @@ function puzzleToDb(p: Puzzle): Record<string, unknown> {
   if (p.lichessThemes) row.lichess_themes = p.lichessThemes;
   if (p.lichessId) row.lichess_id = p.lichessId;
   if (p.lichessSetupMove) row.lichess_setup_move = p.lichessSetupMove;
+  if (p.clubId) row.club_id = p.clubId;
   return row;
 }
 
@@ -1780,7 +1783,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [lessons, setLessons] = useState<Lesson[]>(() =>
     useSupabase ? [] : loadJSON<Lesson[]>('netchess_lessons', DEFAULT_LESSONS)
   );
-  const [puzzles, setPuzzles] = useState<Puzzle[]>(() => loadJSON<Puzzle[]>('netchess_puzzles', []));
+  const [allPuzzles, setPuzzles] = useState<Puzzle[]>(() => loadJSON<Puzzle[]>('netchess_puzzles', []));
   const [homeworks, setHomeworks] = useState<HomeworkAssignment[]>(() =>
     useSupabase ? [] : loadJSON<HomeworkAssignment[]>('netchess_homeworks', [])
   );
@@ -1950,6 +1953,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return null;
     }
   });
+
+  // Kulüp/antrenör oturumu yalnızca kendi kulübünün bulmacalarını görür (yönetici/ortak içerik gizli).
+  const puzzles = useMemo(() => {
+    const clubId = readSessionScope().clubId;
+    return clubId ? allPuzzles.filter((p) => visibleForClubScope(p.clubId, clubId)) : allPuzzles;
+  }, [allPuzzles, auth]);
 
   const ADMIN_VIEW_CLUB_KEY = 'netchess_admin_view_club_id';
   const [adminViewClubId, setAdminViewClubIdState] = useState<string | null>(() => {
@@ -3720,7 +3729,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addPuzzle = useCallback(async (puzzle: Omit<Puzzle, 'id'>) => {
     const id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : genId();
     const newPuzzle = materializeLichessPuzzleRecord(
-      { ...puzzle, id, source: puzzle.source ?? 'custom' } as Puzzle,
+      { ...puzzle, id, source: puzzle.source ?? 'custom', clubId: puzzle.clubId || readSessionScope().clubId } as Puzzle,
     );
     setPuzzles(prev => [...prev, newPuzzle]);
     const sb = canWriteSupabase() ? getServiceSupabase() : supabase;
@@ -3731,7 +3740,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       let { data, error } = await sb.from('puzzles').insert(payload).select('id').single();
       if (error && (error.code === 'PGRST204' || String(error.message || '').toLowerCase().includes('column'))) {
         const minimal = { ...payload };
-        for (const col of ['image_data', 'game_pgn', 'lichess_themes', 'lichess_setup_move']) {
+        for (const col of ['image_data', 'game_pgn', 'lichess_themes', 'lichess_setup_move', 'club_id']) {
           if (col in minimal) delete minimal[col];
         }
         const retry = await sb.from('puzzles').insert(minimal).select('id').single();
@@ -3762,7 +3771,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : genId();
         const lichessId = p.lichessId
           ?? (looksLikeLichessPuzzleId(p.id) ? p.id : undefined);
-        freshWithIds.push(materializeLichessPuzzleRecord({ ...p, id, lichessId }));
+        freshWithIds.push(materializeLichessPuzzleRecord({ ...p, id, lichessId, clubId: p.clubId || readSessionScope().clubId }));
       }
       return [...prev, ...freshWithIds];
     });
@@ -3778,7 +3787,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (error && (error.code === 'PGRST204' || String(error.message || '').toLowerCase().includes('column'))) {
           chunkPayload = chunk.map((row) => {
             const minimal = { ...row };
-            for (const col of ['image_data', 'game_pgn', 'lichess_themes', 'lichess_setup_move']) {
+            for (const col of ['image_data', 'game_pgn', 'lichess_themes', 'lichess_setup_move', 'club_id']) {
               if (col in minimal) delete minimal[col];
             }
             return minimal;
