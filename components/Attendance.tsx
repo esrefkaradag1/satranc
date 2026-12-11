@@ -289,6 +289,7 @@ const Attendance: React.FC = () => {
     scopedTransactions: transactions,
     addAttendanceRecord,
     removeAttendanceRecord,
+    alertDialog,
     scopedAttendanceRecords: attendanceRecords,
     scopedTrainingGroups: trainingGroups,
     scopedLessonPackages: lessonPackages,
@@ -887,6 +888,8 @@ const handleStatus = (id: string, status: AttendanceStatus) => {
     const lessonLabel = group.trim() || branch.trim() || 'Ders';
     const dateLabel = isoDateToTr(date) || date;
     const dateNorm = date.slice(0, 10);
+    const saves: Promise<void>[] = [];
+    const failedSaves: string[] = [];
     filteredStudents.forEach((s) => {
       const st = attendance[s.id];
       // Seçim yapılmayan öğrenci "Katılmadı" sayılmaz: kayıt yazılmaz.
@@ -900,7 +903,7 @@ const handleStatus = (id: string, status: AttendanceStatus) => {
           .forEach((r) => removeAttendanceRecord(r.id));
         return;
       }
-      addAttendanceRecord({
+      saves.push(Promise.resolve(addAttendanceRecord({
         date,
         studentId: s.id,
         lessonId: currentSessionId || undefined,
@@ -912,7 +915,9 @@ const handleStatus = (id: string, status: AttendanceStatus) => {
         status: statusMap[st],
         teacherName: teacherName || undefined,
         lessonSummary: lessonSummary.trim() || undefined,
-      });
+      })).then((ok) => {
+        if (ok === false) failedSaves.push(s.name);
+      }));
       if (st === 'Absent') {
         void dispatchNotification('lesson_absent', {
           student: s,
@@ -926,6 +931,14 @@ const handleStatus = (id: string, status: AttendanceStatus) => {
           lessonName: lessonLabel,
           branchOffice: branchOffice.trim() || s.branchOffice,
           dateLabel,
+        });
+      }
+    });
+    void Promise.all(saves).then(() => {
+      if (failedSaves.length > 0) {
+        alertDialog({
+          title: 'Yoklama kaydedilemedi',
+          message: `${failedSaves.length} öğrencinin yoklaması sunucuya yazılamadı (${failedSaves.slice(0, 3).join(', ')}${failedSaves.length > 3 ? '…' : ''}). Sayfayı yenileyip tekrar giriş yapın ve yoklamayı yeniden alın.`,
         });
       }
     });

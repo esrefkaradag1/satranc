@@ -1245,7 +1245,7 @@ function isLessonPgColumnError(error: { code?: string; message?: string } | null
 function isAttendancePgColumnError(error: { code?: string; message?: string } | null): boolean {
   if (!error) return false;
   const message = String(error.message || '').toLowerCase();
-  return error.code === 'PGRST204' || (message.includes('column') && message.includes('schema'));
+  return error.code === 'PGRST204' || error.code === '42703' || (message.includes('column') && (message.includes('schema') || message.includes('does not exist')));
 }
 
 async function lessonsUpsertWithRetry(
@@ -1322,6 +1322,26 @@ function attendanceRecordToDbLegacy(r: Record<string, unknown>): Record<string, 
   if ((r as any).lessonSummary != null) out.lesson_summary = (r as any).lessonSummary;
   if ((r as any).notifiedParent != null) out.notified_parent = (r as any).notifiedParent;
   return out;
+}
+
+/**
+ * Yoklama satırı için sırayla denenecek yük biçimleri. Canlı veritabanlarında öğretmen/ders özeti
+ * sütunları `teacher_name`/`lesson_summary` yerine `teacherName`/`lessonSummary` adıyla olabilir; ikisi de
+ * yoksa kayıt, bu alanlar olmadan yine de yazılır (yoklamanın kendisi asla kaybolmasın).
+ */
+function attendanceRecordPayloadVariants(r: Record<string, unknown>): Record<string, unknown>[] {
+  const modern = attendanceRecordToDb(r);
+  const camel: Record<string, unknown> = { ...modern };
+  if ('teacher_name' in camel) { camel.teacherName = camel.teacher_name; delete camel.teacher_name; }
+  if ('lesson_summary' in camel) { camel.lessonSummary = camel.lesson_summary; delete camel.lesson_summary; }
+  const legacy = attendanceRecordToDbLegacy(r);
+  const bare: Record<string, unknown> = { ...legacy };
+  delete bare.teacher_name;
+  delete bare.lesson_summary;
+  const variants: Record<string, unknown>[] = [modern];
+  if ('teacherName' in camel || 'lessonSummary' in camel) variants.push(camel);
+  variants.push(legacy, bare);
+  return variants;
 }
 
 function dbToAttendanceRecord(row: Record<string, unknown>): AttendanceRecord {
@@ -3558,14 +3578,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const sb = getServiceSupabase();
     if (!sb) return !isSupabaseBackend();
     try {
-      const payload = attendanceRecordToDb(newRecord as unknown as Record<string, unknown>);
-      const legacyPayload = attendanceRecordToDbLegacy(newRecord as unknown as Record<string, unknown>);
-      const query = sb
+      const variants = attendanceRecordPayloadVariants(newRecord as unknown as Record<string, unknown>);
+      const { data: existingRows, error: qErr } = await sb
         .from('attendance_records')
         .select('*')
         .eq('student_id', record.studentId)
         .eq('date', day);
-      const { data: existingRows, error: qErr } = await query;
       if (qErr) {
         console.error('Supabase attendance_records select error:', qErr);
       } else {
@@ -3573,8 +3591,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           .map(dbToAttendanceRecord)
           .filter((row) => attendanceRecordsShareSession(row, record));
         const existing = matchingRows[0];
-        if (existing?.id) {
-          const { error } = await sb.from('attendance_records').update(payload).eq('id', existing.id);
+        // Sütun uyuşmazlığında bir sonraki yük biçimiyle yeniden dene; başka hatada dur.
+        for (const payload of variants) {
+          const { error } = existing?.id
+            ? await sb.from('attendance_records').update(payload).eq('id', existing.id)
+            : await sb.from('attendance_records').insert(payload);
           if (!error) {
             const duplicateIds = matchingRows.slice(1).map((row) => row.id).filter(Boolean);
             if (duplicateIds.length > 0) {
@@ -3583,30 +3604,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
             return true;
           }
-          if (isAttendancePgColumnError(error)) {
-            const retry = await sb.from('attendance_records').update(legacyPayload).eq('id', existing.id);
-            if (!retry.error) {
-              const duplicateIds = matchingRows.slice(1).map((row) => row.id).filter(Boolean);
-              if (duplicateIds.length > 0) {
-                const { error: deleteError } = await sb.from('attendance_records').delete().in('id', duplicateIds);
-                if (deleteError) console.error('Supabase attendance_records duplicate legacy delete error:', deleteError);
-              }
-              return true;
-            }
-            console.error('Supabase attendance_records legacy update error:', retry.error);
-          } else {
-            console.error('Supabase attendance_records update error:', error);
+          if (!isAttendancePgColumnError(error) && error.code !== '42703') {
+            console.error('Supabase attendance_records write error:', error);
+            break;
           }
-        } else {
-          const { error } = await sb.from('attendance_records').insert(payload);
-          if (!error) return true;
-          if (isAttendancePgColumnError(error)) {
-            const retry = await sb.from('attendance_records').insert(legacyPayload);
-            if (!retry.error) return true;
-            console.error('Supabase attendance_records legacy insert error:', retry.error);
-          } else {
-            console.error('Supabase attendance_records insert error:', error);
-          }
+          console.warn('Supabase attendance_records sütun uyuşmazlığı, yedek biçim deneniyor:', error.message);
         }
       }
     } catch (err) { console.error('Supabase attendance_records throw error:', err); }
