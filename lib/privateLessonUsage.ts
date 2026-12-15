@@ -345,7 +345,7 @@ export function countPrivateLessonAttendanceBeforeDate(
 export function getPreviousPrivateLessonRemaining(
   previousSale: PrivateLessonSaleRef | null | undefined,
   attendanceRecords: AttendanceRecord[],
-  _allSalesNewestFirst: PrivateLessonSaleRef[],
+  allSalesNewestFirst: PrivateLessonSaleRef[],
   studentId: string,
   nextSaleDate: string,
   previousTotalLessons?: number,
@@ -355,13 +355,21 @@ export function getPreviousPrivateLessonRemaining(
   const total = previousTotalLessons ?? previousSale.lessonCount ?? 0;
   if (total <= 0) return 0;
   const starting = Math.max(0, Number(previousStartingUsed ?? previousSale.startingUsedLessons ?? 0) || 0);
-  const usedBefore = countPrivateLessonAttendanceBeforeDate(
+  // Yalnızca önceki satışa AİT yoklama düşülür (ekrandaki bakiyeyle aynı sahiplik kuralı). Eski paketlere
+  // ait yoklamaları bu pakete yazmak devredilecek dersi eksik hesaplıyordu (1 kalan ders 0 görünüyordu).
+  // Satış günü ve sonrası yeni pakete yazılır; devir için satış gününden önceki yoklama sayılır.
+  const cutoff = String(nextSaleDate ?? '').slice(0, 10);
+  const before = cutoff
+    ? attendanceRecords.filter((record) => {
+        const day = String(record.date ?? '').slice(0, 10);
+        return !!day && day < cutoff;
+      })
+    : attendanceRecords;
+  const usedBefore = countPrivateLessonAttendanceUsage(
     previousSale,
-    attendanceRecords,
+    before,
     studentId,
-    nextSaleDate,
-    // Satış günü yeni pakete yazılır; devir için satış gününden önceki yoklama.
-    { includeUntilDate: false, includeBeforeSaleDate: true },
+    allSalesNewestFirst.length > 0 ? allSalesNewestFirst : undefined,
   );
   return Math.max(0, total - starting - usedBefore);
 }
