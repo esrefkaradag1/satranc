@@ -272,8 +272,6 @@ const PARENT_HIDDEN_TAB_IDS = new Set<PanelTab>([
   'study',
   'tournaments',
   'ukd',
-  'lichess',
-  'chesscom',
 ]);
 
 const PANEL_TAB_TO_SLUG: Record<PanelTab, string> = {
@@ -994,6 +992,14 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
     if (viewAs === 'parent' && allowed.has('dues') && !allowed.has('payments')) {
       allowed.add('payments');
     }
+    if (viewAs === 'parent') {
+      // Veli: "Bulmaca Çöz" kaldırıldı; Lichess/Chess.com Performans altında performans analiziyle birlikte görünür
+      allowed.delete('puzzle-practice');
+      if (allowed.has('analyses')) {
+        allowed.add('lichess');
+        allowed.add('chesscom');
+      }
+    }
     return allowed;
   }, [panelPermissions, viewAs]);
 
@@ -1016,7 +1022,6 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
             .filter((i) => {
               if (PARENT_HIDDEN_TAB_IDS.has(i.id as PanelTab)) return false;
               if (i.id === 'dues') return false;
-              if (cat.title === 'Eğitim' && i.id === 'analyses') return false;
               if (i.id === 'private-lesson' && !studentPrivateLessonSummary && privateLessonTransactions.length === 0) {
                 return false;
               }

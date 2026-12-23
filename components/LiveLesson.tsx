@@ -329,6 +329,8 @@ export type SessionMediaState = {
   generalChatEnabled?: boolean;
   /** Antrenör şu an ekranını paylaşıyor (öğrencilerde büyük izleme penceresi açılır) */
   coachScreenSharing?: boolean;
+  /** Antrenör tahtayı çevirdi; öğrencilerin tahtası da buna göre döner (öğrencinin kendi çevirmesi ayrıca uygulanır) */
+  coachBoardFlipped?: boolean;
 };
 
 export type LiveStudentBoardSnapshot = {
@@ -1630,6 +1632,7 @@ function parseSessionMedia(raw: unknown): SessionMediaState {
     studentsCanUnmuteSelf: !!o.studentsCanUnmuteSelf,
     generalChatEnabled: o.generalChatEnabled === undefined ? true : !!o.generalChatEnabled,
     coachScreenSharing: !!o.coachScreenSharing,
+    coachBoardFlipped: !!o.coachBoardFlipped,
   };
 }
 
@@ -2482,11 +2485,17 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
   const [coachSide, setCoachSide] = useState<CollaborativeBoardSide | null>(null);
   /** Klavye F: tahtayı yalnızca yerelde çevir (oturumdaki koç tarafı değişmez) */
   const [lessonBoardViewFlipped, setLessonBoardViewFlipped] = useState(false);
+  const lessonBoardViewFlippedRef = useRef(false);
+  const pushSessionMediaRemoteRef = useRef<((patch: Partial<SessionMediaState>) => Promise<void>) | null>(null);
 
   // Koçta taraf değişince görünüm sıfırlanır; öğrencinin kendi çevirmesi korunur
   // (koçun taraf güncellemeleri öğrencinin çevirdiği tahtayı geri çevirmesin).
   useEffect(() => {
-    if (!isStudentView) setLessonBoardViewFlipped(false);
+    if (!isStudentView) {
+      setLessonBoardViewFlipped(false);
+      lessonBoardViewFlippedRef.current = false;
+      if (sessionMediaRef.current.coachBoardFlipped) void pushSessionMediaRemoteRef.current?.({ coachBoardFlipped: false });
+    }
   }, [coachSide, isStudentView]);
 
   const [arrows, setArrows] = useState<Array<{ startSquare: string; endSquare: string; color: string }>>([]);
@@ -2845,7 +2854,32 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
 
         if (client.connectionState !== 'CONNECTED') {
           const uidBase = isStudentView ? normalizeStudentId(studentIdProp) || roleDisplayName : 'coach';
-          await client.join(AGORA_APP_ID, callRoomKey, null, uidBase.slice(0, 32));
+          const joinOnce = () => client.join(AGORA_APP_ID, callRoomKey, null, uidBase.slice(0, 32));
+          const isGatewayErr = (err: unknown) =>
+            /CAN_NOT_GET_GATEWAY_SERVER|WS_ABORT|NETWORK_TIMEOUT|NETWORK_RESPONSE_ERROR|UID_CONFLICT/i.test(
+              String((err as { code?: string })?.code ?? '') + ' ' + String((err as Error)?.message ?? ''),
+            );
+          try {
+            await joinOnce();
+          } catch (joinErr) {
+            if (!isGatewayErr(joinErr) || cancelled) throw joinErr;
+            // 1) kısa bekleyip yeniden dene; 2) Agora bulut proxy (TCP 443) ile dene (güvenlik duvarı/VPN/engelleyici)
+            try { await client.leave(); } catch { /* ignore */ }
+            await new Promise((res) => setTimeout(res, 1200));
+            try {
+              await joinOnce();
+            } catch (retryErr) {
+              if (!isGatewayErr(retryErr) || cancelled) throw retryErr;
+              try { await client.leave(); } catch { /* ignore */ }
+              try { client.startProxyServer(3); } catch { /* ignore */ }
+              try {
+                await joinOnce();
+              } catch (proxyErr) {
+                try { client.stopProxyServer(); } catch { /* ignore */ }
+                throw proxyErr;
+              }
+            }
+          }
         }
 
         try {
@@ -2899,7 +2933,15 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
         }
       } catch (e) {
         if (!cancelled) {
-          const msg = e instanceof Error ? e.message : String(e);
+          const raw = e instanceof Error ? e.message : String(e);
+          const code = String((e as { code?: string })?.code ?? '');
+          const net = /CAN_NOT_GET_GATEWAY_SERVER|WS_ABORT|NETWORK_TIMEOUT|NETWORK_RESPONSE_ERROR|gateway/i.test(code + ' ' + raw);
+          const perm = /NOT_ALLOWED|PERMISSION_DENIED|NotAllowedError|DEVICE_NOT_FOUND|NotFoundError/i.test(code + ' ' + raw);
+          const msg = net
+            ? 'Ağ engeli: görüntülü görüşme sunucusuna ulaşılamadı. VPN/proxy ve reklam engelleyiciyi (uBlock, AdGuard vb.) kapatın, güvenlik duvarı/okul-ofis ağı yerine mobil veri deneyin, sayfayı yenileyin. Sorun sürerse Agora proje ayarını (App ID / sertifika) kontrol ettirin.'
+            : perm
+              ? 'Kamera/mikrofon izni verilmedi veya cihaz bulunamadı. Tarayıcı adres çubuğundan izin verip sayfayı yenileyin.'
+              : raw;
           setMediaError(msg);
           setCallStatus('error');
         }
@@ -3246,7 +3288,34 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
     };
     fetchState();
     const interval = setInterval(fetchState, SYNC_POLL_MS);
-    return () => clearInterval(interval);
+    /** Hızlı yol: satır değişince anında oku (hamle gecikmesi <1 sn). Realtime yoksa 1 sn'lik yoklama devam eder. */
+    let rtChannel: ReturnType<typeof sb.channel> | null = null;
+    let rtTimer: number | null = null;
+    try {
+      rtChannel = sb
+        .channel(`live_lesson_${effectiveRoomId}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'live_lesson_state', filter: `id=eq.${effectiveRoomId}` },
+          () => {
+            if (rtTimer != null) return;
+            rtTimer = window.setTimeout(() => {
+              rtTimer = null;
+              void fetchState();
+            }, 40);
+          },
+        )
+        .subscribe();
+    } catch {
+      rtChannel = null;
+    }
+    return () => {
+      clearInterval(interval);
+      if (rtTimer != null) window.clearTimeout(rtTimer);
+      if (rtChannel) {
+        try { void sb.removeChannel(rtChannel); } catch { /* ignore */ }
+      }
+    };
   }, [effectiveRoomId, isStudentView, studentIdProp, isPgColumnError]);
 
   useEffect(() => {
@@ -3868,7 +3937,10 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
       // Ekran paylaşımı bayrağını yalnızca antrenör yazar: öğrencinin tam nesne yazımı bayat değerle
       // ezmesin (alan gönderilmezse veritabanındaki değer korunur).
       const toPersist: SessionMediaState = { ...nextWithoutHands };
-      if (isStudentView) delete toPersist.coachScreenSharing;
+      if (isStudentView) {
+        delete toPersist.coachScreenSharing;
+        delete toPersist.coachBoardFlipped;
+      }
       const result = await persistSessionMediaReplace(
         effectiveRoomId,
         toPersist,
@@ -3894,6 +3966,7 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
     },
     [effectiveRoomId, isStudentView],
   );
+  pushSessionMediaRemoteRef.current = pushSessionMediaRemote;
 
   const screenShare = useCoachScreenShare({
     clientRef: agoraClientRef,
@@ -5923,18 +5996,32 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
     [isStudentView, coachSide],
   );
 
+  /** Öğrenci: antrenörün çevirmesi + kendi çevirmesi (ikisi XOR); antrenör: yalnızca kendi çevirmesi */
+  const effectiveBoardFlipped = isStudentView
+    ? lessonBoardViewFlipped !== !!sessionMedia.coachBoardFlipped
+    : lessonBoardViewFlipped;
   const boardOrientation =
-    lessonBoardViewFlipped
+    effectiveBoardFlipped
       ? derivedBoardOrientation === 'white'
         ? 'black'
         : 'white'
       : derivedBoardOrientation;
 
+  const toggleBoardFlip = useCallback(() => {
+    const next = !lessonBoardViewFlippedRef.current;
+    lessonBoardViewFlippedRef.current = next;
+    setLessonBoardViewFlipped(next);
+    // Antrenör çevirince öğrencilere de yansıt (öğrencinin kendi çevirmesi ayrı kalır)
+    if (!isStudentView) void pushSessionMediaRemote({ coachBoardFlipped: next });
+  }, [isStudentView, pushSessionMediaRemote]);
+  const toggleBoardFlipRef = useRef(toggleBoardFlip);
+  toggleBoardFlipRef.current = toggleBoardFlip;
+
   useEffect(() => {
     const onFlipKey = (e: KeyboardEvent) => {
       if (!isBoardFlipShortcutKey(e) || !keyboardTargetAllowsBoardShortcut(e)) return;
       e.preventDefault();
-      setLessonBoardViewFlipped((v) => !v);
+      toggleBoardFlipRef.current();
     };
     window.addEventListener('keydown', onFlipKey, true);
     return () => window.removeEventListener('keydown', onFlipKey, true);
@@ -8621,10 +8708,10 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
               ) : null}
               <button
                 type="button"
-                onClick={() => setLessonBoardViewFlipped((v) => !v)}
-                title={isStudentView ? 'Tahtayı çevir (yalnızca sizin ekranınızda) — F' : 'Tahtayı çevir — F'}
+                onClick={toggleBoardFlip}
+                title={isStudentView ? 'Tahtayı çevir (yalnızca sizin ekranınızda) — F' : 'Tahtayı çevir (öğrencilerde de döner) — F'}
                 aria-label="Tahtayı çevir"
-                className={`w-9 h-9 flex items-center justify-center rounded-lg transition-colors ${lessonBoardViewFlipped ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/25' : 'bg-slate-700/80 text-slate-300 hover:bg-slate-600/80'}`}
+                className={`w-9 h-9 flex items-center justify-center rounded-lg transition-colors ${effectiveBoardFlipped ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/25' : 'bg-slate-700/80 text-slate-300 hover:bg-slate-600/80'}`}
               >
                 <ArrowUpDown className="w-4 h-4" />
               </button>

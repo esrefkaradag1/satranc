@@ -174,8 +174,10 @@ export function subscribeToStudentActiveGames(studentId: string, callback: (game
     callback((data ?? []).map(rowToGame));
   };
   void reload();
+  // Kanal adı her abonelikte benzersiz: aynı adlı eski kanalın kapanması bitmeden yeniden
+  // abone olunduğunda (maç bitince) kanal "zaten abone" hatasıyla sessizce ölüyordu → 2. maç gelmiyordu.
   const channel = supabase
-    .channel(`tournament_student_games_${studentId}`)
+    .channel(`tournament_student_games_${studentId}_${Math.random().toString(36).slice(2)}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: TABLE }, (payload) => {
       const row = (payload.new ?? payload.old) as Record<string, unknown> | null;
       if (!row) return;
@@ -183,7 +185,9 @@ export function subscribeToStudentActiveGames(studentId: string, callback: (game
       void reload();
     })
     .subscribe();
-  return () => { supabase.removeChannel(channel); };
+  // Realtime kaçırılırsa (bağlantı kopması, RLS vb.) yeni maç yine de bulunur.
+  const poll = setInterval(() => { void reload(); }, 5000);
+  return () => { clearInterval(poll); supabase.removeChannel(channel); };
 }
 
 /** Hamle sonrası tahtayı günceller. Yalnızca maç hâlâ aktifse uygulanır (bitmiş maça yazılmaz). */

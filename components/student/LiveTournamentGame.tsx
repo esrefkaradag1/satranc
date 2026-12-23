@@ -94,6 +94,16 @@ export const LiveTournamentGame: React.FC<LiveTournamentGameProps> = ({ game: in
   const opponentColor: 'white' | 'black' = myColor === 'white' ? 'black' : 'white';
   const isMyTurn = chess.turn() === myColor[0] && game.status === 'active';
 
+  // Üst bileşen aynı bileşen örneğine yeni maç (2. tur) verirse durumu yeni maça sıfırla.
+  useEffect(() => {
+    if (initialGame.id !== game.id) {
+      flaggedRef.current = false;
+      setDrawState('none');
+      setGame(initialGame);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialGame.id]);
+
   useEffect(() => {
     const unsub = subscribeToTournamentGame(game.id, setGame);
     return unsub;
@@ -200,32 +210,52 @@ export const LiveTournamentGame: React.FC<LiveTournamentGameProps> = ({ game: in
     if (pending) playMove({ sourceSquare: pending.from, targetSquare: pending.to }, piece);
   };
 
-  // Beraberlik teklifi: ek veritabanı alanı gerektirmeyen, maça özel anlık (broadcast) kanal.
+  // Beraberlik teklifi: maça özel anlık (broadcast) kanal. Canlı DB'de `draw_offer` sütunu
+  // yoksa (SQL çalıştırılmamışsa) tek yol budur; bu yüzden teklif karşı taraf onaylayana ya da
+  // hamle oynanana dek yeniden gönderilir (karşı taraf kanala sonradan bağlansa da kaçırmaz).
+  const lastDeclineAtRef = useRef(0);
   useEffect(() => {
-    const channel = supabase.channel(`tg_draw_${game.id}`);
-    channel
+    const shared = supabase.channel(`tg_draw_${game.id}`, { config: { broadcast: { self: false, ack: false } } });
+    shared
       .on('broadcast', { event: 'draw' }, ({ payload }) => {
         if (!payload || payload.from === myColor) return;
-        if (payload.type === 'offer') setDrawState('received');
-        else if (payload.type === 'decline') {
+        if (payload.type === 'offer') {
+          if (Date.now() - lastDeclineAtRef.current < 2500) return; // yeni reddettiğimiz teklifin tekrarı
+          setDrawState((d) => (d === 'none' || d === 'sent' ? 'received' : d));
+        } else if (payload.type === 'decline') {
           setDrawState('declined');
           window.setTimeout(() => setDrawState((d) => (d === 'declined' ? 'none' : d)), 3000);
         }
       })
       .subscribe();
-    drawChannelRef.current = channel;
+    drawChannelRef.current = shared;
     return () => {
       drawChannelRef.current = null;
-      void supabase.removeChannel(channel);
+      void supabase.removeChannel(shared);
     };
   }, [game.id, myColor]);
 
   const sendDraw = (type: 'offer' | 'decline') => {
-    void drawChannelRef.current?.send({ type: 'broadcast', event: 'draw', payload: { type, from: myColor } });
+    const ch = drawChannelRef.current;
+    const push = () => { void ch?.send({ type: 'broadcast', event: 'draw', payload: { type, from: myColor } }); };
+    push();
+    if (type === 'decline') {
+      lastDeclineAtRef.current = Date.now();
+      window.setTimeout(push, 1200);
+    }
     // Kalıcı yol: satıra yazılır, rakip zaten dinlediği güncelleme akışından alır.
     const at = game.moves.length;
     void setTournamentGameDrawOffer(game.id, type === 'offer' ? `${myColor}@${at}` : `declined:${opponentColor}@${at}`);
   };
+
+  // Gönderilmiş teklif yanıtlanana (veya hamle oynanana) dek her 2 sn yeniden yayınlanır.
+  useEffect(() => {
+    if (drawState !== 'sent' || game.status !== 'active') return;
+    const id = window.setInterval(() => {
+      void drawChannelRef.current?.send({ type: 'broadcast', event: 'draw', payload: { type: 'offer', from: myColor } });
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [drawState, game.status, myColor]);
 
   // DB'den gelen teklif (broadcast ulaşmasa da çalışır). Yalnızca aynı hamle sayısında geçerli.
   const movesLen = game.moves.length;

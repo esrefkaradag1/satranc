@@ -321,12 +321,24 @@ export function useStudyChapterSync(args: {
       studyId,
       chapterId,
       onAction: (a: StudyActionEnvelope) => {
+        // Kendi yayınladığımız setPath'in realtime yankısı geç gelir; tuşa hızlı basılırken
+        // currentPath'i eski konuma çekip hamle konumunu geri sarıyordu. Yalnızca seq/serverPath
+        // güncellenir, yerel gezinme konumuna dokunulmaz.
+        if (a.type === 'setPath' && a.actorId && a.actorId === args.actorId) {
+          setSyncState((prev) => {
+            if (!prev || a.studyId !== prev.studyId || a.chapterId !== prev.chapterId || a.seq <= prev.lastSeq) return prev;
+            const sp = parsePath(a.payload?.path);
+            return { ...prev, lastSeq: a.seq, serverPath: sp.length ? sp : prev.serverPath };
+          });
+          lastSeqRef.current = Math.max(lastSeqRef.current, a.seq);
+          return;
+        }
         setSyncState((prev) => (prev ? applyAction(prev, a) : prev));
         lastSeqRef.current = Math.max(lastSeqRef.current, a.seq);
       },
     });
     return unsub;
-  }, [studyId, chapterId, syncState?.studyId]); // re-subscribe on chapter switch
+  }, [studyId, chapterId, syncState?.studyId, args.actorId]); // re-subscribe on chapter switch
 
   const legacyChapter = useMemo(() => {
     if (!syncState || syncState.chapterId !== chapterId) return args.chapter;
@@ -364,24 +376,40 @@ export function useStudyChapterSync(args: {
     setSyncState((prev) => (prev ? { ...prev, vm: { ...prev.vm, write: canWrite ? write : false } } : prev));
   }, [canWrite]);
 
+  // Ok tuşuyla art arda gezinmede her basış için DB insert + presence upsert yapmak takılma
+  // yaratıyordu; yalnızca son konum kısa bir gecikmeyle sunucuya yazılır.
+  const pathSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const presenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (pathSyncTimerRef.current) clearTimeout(pathSyncTimerRef.current);
+    if (presenceTimerRef.current) clearTimeout(presenceTimerRef.current);
+  }, [studyId, chapterId]);
+
+  const queuePresence = useCallback((p: Parameters<typeof upsertPresence>[0]) => {
+    if (presenceTimerRef.current) clearTimeout(presenceTimerRef.current);
+    presenceTimerRef.current = setTimeout(() => { void upsertPresence(p); }, 250);
+    return Promise.resolve();
+  }, []);
+
   const broadcastPathIfSticky = useCallback(async (path: string) => {
     if (!studyId || !chapterId || !syncState) return;
     if (!syncState.vm.sticky) return;
-    await appendStudyAction({
-      studyId,
-      chapterId,
-      actorId: args.actorId,
-      actorRole: args.actorRole,
-      type: 'setPath',
-      payload: { path },
-    });
-    await upsertPresence({
-      studyId,
-      userId: args.actorId,
-      chapterId,
-      path,
-      sticky: true,
-    });
+    if (pathSyncTimerRef.current) clearTimeout(pathSyncTimerRef.current);
+    const actorId = args.actorId;
+    const actorRole = args.actorRole;
+    pathSyncTimerRef.current = setTimeout(() => {
+      void (async () => {
+        await appendStudyAction({
+          studyId,
+          chapterId,
+          actorId,
+          actorRole,
+          type: 'setPath',
+          payload: { path },
+        });
+        await upsertPresence({ studyId, userId: actorId, chapterId, path, sticky: true });
+      })();
+    }, 200);
   }, [studyId, chapterId, syncState, args.actorId, args.actorRole]);
 
   const jumpToVariation = useCallback(async (mainLinePos: number, varGroupIdx: number, varMoveIdx: number) => {
@@ -430,14 +458,14 @@ export function useStudyChapterSync(args: {
     const shouldClearBehind = pathsEqual(path, syncState.serverPath ?? []);
     setSyncState((prev) => (prev ? { ...prev, currentPath: path, vm: shouldClearBehind ? { ...prev.vm, behind: 0 } : prev.vm } : prev));
     await broadcastPathIfSticky(serializePath(path));
-    await upsertPresence({
+    await queuePresence({
       studyId,
       userId: args.actorId,
       chapterId,
       path: serializePath(path),
       sticky: !!syncState.vm.sticky,
     });
-  }, [studyId, chapterId, syncState, broadcastPathIfSticky, args.actorId]);
+  }, [studyId, chapterId, syncState, broadcastPathIfSticky, queuePresence, args.actorId]);
 
   const jumpToNodePath = useCallback(async (path: NodeId[]) => {
     ephemeralTipsRef.current = [];
@@ -446,14 +474,14 @@ export function useStudyChapterSync(args: {
     setSyncState((prev) => (prev ? { ...prev, currentPath: path, vm: shouldClearBehind ? { ...prev.vm, behind: 0 } : prev.vm } : prev));
     const serialized = serializePath(path);
     await broadcastPathIfSticky(serialized);
-    await upsertPresence({
+    await queuePresence({
       studyId,
       userId: args.actorId,
       chapterId,
       path: serialized,
       sticky: !!syncState.vm.sticky,
     });
-  }, [studyId, chapterId, syncState, broadcastPathIfSticky, args.actorId]);
+  }, [studyId, chapterId, syncState, broadcastPathIfSticky, queuePresence, args.actorId]);
 
   const jumpToMoveIndex = useCallback(async (moveIndex: number, movesOverride?: string[]) => {
     if (!studyId || !chapterId) return;
@@ -508,14 +536,14 @@ export function useStudyChapterSync(args: {
 
     if (!nextPathSerialized) return;
     await broadcastPathIfSticky(nextPathSerialized);
-    await upsertPresence({
+    await queuePresence({
       studyId,
       userId: args.actorId,
       chapterId,
       path: nextPathSerialized,
       sticky: !!syncState?.vm.sticky,
     });
-  }, [studyId, chapterId, syncState?.vm.sticky, args.chapter?.moves, broadcastPathIfSticky, args.actorId]);
+  }, [studyId, chapterId, syncState?.vm.sticky, args.chapter?.moves, broadcastPathIfSticky, queuePresence, args.actorId]);
 
   const makeMove = useCallback(async (parentNodeId: string, san: string) => {
     if (!studyId || !chapterId || !syncState) return;

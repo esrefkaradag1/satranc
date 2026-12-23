@@ -49,6 +49,10 @@ export type PlatformDayStats = {
   chessComPuzzlePassed: number;
   chessComPuzzleFailed: number;
   activityTimeSeconds?: number;
+  /** ChessDuello bulmacaları (yalnızca görünümde eklenir, önbelleğe yazılmaz); puzzleSolved/Passed/Failed'a zaten dahildir. */
+  chessDuelloPuzzles?: number;
+  chessDuelloPuzzlePassed?: number;
+  chessDuelloPuzzleFailed?: number;
   lichessError?: boolean;
   chessComError?: boolean;
   /** 3+ = Lichess gün sayısı until + turnuva ile doğrulandı; yoksa kapalı gün yeniden çekilir. */

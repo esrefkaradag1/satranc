@@ -359,13 +359,15 @@ export const StudentSummaryDashboard: React.FC<Props> = ({
                   ]
                 : []),
               { tab: 'leaderboard', icon: <Trophy className="w-5 h-5" />, title: 'Lider tablosu', sub: 'Haftalık sıralama', color: 'text-amber-400 bg-amber-500/15' },
-              {
-                tab: 'puzzle-practice',
-                icon: <Target className="w-5 h-5" />,
-                title: 'Bulmaca Çöz',
-                sub: 'Seviye ve puan',
-                color: 'text-indigo-400 bg-indigo-500/15',
-              },
+              ...(viewAs === 'parent'
+                ? []
+                : [{
+                    tab: 'puzzle-practice',
+                    icon: <Target className="w-5 h-5" />,
+                    title: 'Bulmaca Çöz',
+                    sub: 'Seviye ve puan',
+                    color: 'text-indigo-400 bg-indigo-500/15',
+                  }]),
               {
                 tab: 'puzzles',
                 icon: <CheckSquare className="w-5 h-5" />,

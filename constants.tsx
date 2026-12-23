@@ -309,7 +309,6 @@ export const STUDENT_NAV_CATEGORIES: NavCategory[] = [
       { id: 'schedule', label: 'Ders Programı', icon: <CalendarDays className="w-5 h-5" />, iconColor: 'teal' },
       { id: 'messages', label: 'Mesajlar', icon: <MessageCircle className="w-5 h-5" />, iconColor: 'emerald' },
       { id: 'notifications', label: 'Bildirimler', icon: <Bell className="w-5 h-5" />, iconColor: 'violet' },
-      { id: 'analyses', label: 'Performans Analizi', icon: <BarChart3 className="w-5 h-5" />, iconColor: 'indigo' },
     ],
   },
   {
@@ -334,7 +333,13 @@ export const STUDENT_NAV_CATEGORIES: NavCategory[] = [
       { id: 'study', label: 'Çalışma', icon: <BookMarked className="w-5 h-5" />, iconColor: 'teal' },
       { id: 'puzzles', label: 'Ödevler', icon: <Grid className="w-5 h-5" />, iconColor: 'amber' },
       { id: 'puzzle-practice', label: 'Bulmaca Çöz', icon: <Target className="w-5 h-5" />, iconColor: 'indigo' },
-      { id: 'analyses', label: 'Analizler', icon: <BarChart3 className="w-5 h-5" />, iconColor: 'indigo' },
+      { id: 'tournaments', label: 'Turnuvalar', icon: <Trophy className="w-5 h-5" />, iconColor: 'amber' },
+    ],
+  },
+  {
+    title: 'Medya',
+    icon: <Image className="w-4 h-4" />,
+    items: [
       { id: 'gallery', label: 'Medya & Galeri', icon: <Image className="w-5 h-5" />, iconColor: 'rose' },
     ],
   },
@@ -344,7 +349,7 @@ export const STUDENT_NAV_CATEGORIES: NavCategory[] = [
     items: [
       { id: 'leaderboard', label: 'Lider Tablosu', icon: <Trophy className="w-5 h-5" />, iconColor: 'amber' },
       { id: 'chessduello', label: 'ChessDuello', icon: <Swords className="w-5 h-5" />, iconColor: 'violet' },
-      { id: 'tournaments', label: 'Turnuvalar', icon: <Trophy className="w-5 h-5" />, iconColor: 'amber' },
+      { id: 'analyses', label: 'Performans Analizi', icon: <BarChart3 className="w-5 h-5" />, iconColor: 'indigo' },
       { id: 'ukd', label: 'UKD/FIDE', icon: <Trophy className="w-5 h-5" />, iconColor: 'amber' },
       { id: 'lichess', label: 'Lichess', icon: <ExternalLink className="w-5 h-5" />, iconColor: 'teal' },
       { id: 'chesscom', label: 'Chess.com', icon: <ExternalLink className="w-5 h-5" />, iconColor: 'emerald' },

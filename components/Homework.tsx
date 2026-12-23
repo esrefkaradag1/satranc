@@ -43,6 +43,12 @@ import {
   resolveDayTargets,
   type PlatformDayStats,
 } from '../lib/homeworkPlatformUtils';
+import {
+  CHESSDUELLO_ANALYTICS_GAP_MS,
+  fetchChessDuelloDayPuzzles,
+  overlayChessDuelloPuzzles,
+  type ChessDuelloPuzzlesByStudent,
+} from '../lib/chessduelloDayStats';
 import { fetchStudentsPlatformWeekStats } from '../services/platformWeekStatsService';
 import {
   loadPlatformDayStatsFromDb,
@@ -170,6 +176,13 @@ const Homework: React.FC = () => {
     Record<string, Record<string, number>>
   >(() => initialPlatformCache?.timeSeconds ?? {});
   const [loadingProgramPlatformStats, setLoadingProgramPlatformStats] = useState(false);
+  /** ChessDuello günlük bulmaca sayıları (öğrenci → gün); Lichess/Chess.com üstüne görünümde eklenir. */
+  const [duelloPuzzlesByStudent, setDuelloPuzzlesByStudent] = useState<ChessDuelloPuzzlesByStudent>({});
+  const duelloFetchedAtRef = useRef<Record<string, number>>({});
+  const platformStatsView = useMemo(
+    () => overlayChessDuelloPuzzles(studentPlatformWeekStats, duelloPuzzlesByStudent),
+    [studentPlatformWeekStats, duelloPuzzlesByStudent],
+  );
   const [loadingDailyPlatformStats, setLoadingDailyPlatformStats] = useState(false);
   const dailyPlatformPollEnabledRef = useRef(false);
   const dailyPlatformRefreshInFlightRef = useRef(false);
@@ -749,8 +762,8 @@ const Homework: React.FC = () => {
     (
       studentId: string,
       range: { startDay: string | null; endDay: string | null; createdDay: string | null },
-    ) => studentHasPlatformActivityInHomeworkRange(studentPlatformWeekStats[studentId], range),
-    [studentPlatformWeekStats],
+    ) => studentHasPlatformActivityInHomeworkRange(platformStatsView[studentId], range),
+    [platformStatsView],
   );
 
   useEffect(() => {
@@ -771,7 +784,7 @@ const Homework: React.FC = () => {
     if (panelTab !== 'program' || programPlatformSyncAssignees.length === 0) return;
     const today = homeworkDayKey();
     const hasLiveActivity = programPlatformSyncAssignees.some((s) => {
-      const stats = studentPlatformWeekStats[s.id]?.[today];
+      const stats = platformStatsView[s.id]?.[today];
       return (stats?.games ?? 0) > 0 || (stats?.puzzleSolved ?? 0) > 0;
     });
     const pollMs = hasLiveActivity ? PLATFORM_ACTIVE_POLL_MS : PLATFORM_IDLE_POLL_MS;
@@ -788,7 +801,7 @@ const Homework: React.FC = () => {
     programPlatformSyncAssigneeIdsKey,
     programPlatformSyncAssignees,
     applyPlatformStatsPatch,
-    studentPlatformWeekStats,
+    platformStatsView,
     loadingDailyPlatformStats,
   ]);
 
@@ -945,11 +958,11 @@ const Homework: React.FC = () => {
 
   const viewDatePlatformStats = useMemo(
     () => weekStatsForDate(
-      studentPlatformWeekStats,
+      platformStatsView,
       programAssigneesForStats.map((s) => s.id),
       viewDate,
     ),
-    [studentPlatformWeekStats, programAssigneesForStats, viewDate],
+    [platformStatsView, programAssigneesForStats, viewDate],
   );
 
   const viewDatePlatformTimeSeconds = useMemo(
@@ -1179,8 +1192,39 @@ const Homework: React.FC = () => {
   }, [programStudents, showToast, applyPlatformStatsPatch]);
 
   const programPlatformForDay = useCallback((studentId: string, iso: string): PlatformDayStats | undefined => {
-    return studentPlatformWeekStats[studentId]?.[iso];
-  }, [studentPlatformWeekStats]);
+    return platformStatsView[studentId]?.[iso];
+  }, [platformStatsView]);
+
+  // ChessDuello bulmacaları: üyesi bağlı öğrenciler için günlük deneme/doğru (Coach API 10/dk sınırı → sıralı).
+  const duelloStudentsKey = programStudents
+    .filter((s) => s.chessDuelloMemberId?.trim())
+    .map((s) => s.id)
+    .join(',');
+  useEffect(() => {
+    if (panelTab !== 'program' || !duelloStudentsKey) return;
+    const ids = new Set(duelloStudentsKey.split(','));
+    const targets = programStudents.filter((s) => ids.has(s.id));
+    let cancelled = false;
+    void (async () => {
+      let first = true;
+      for (const student of targets) {
+        if (cancelled) return;
+        const fetchedAt = duelloFetchedAtRef.current[student.id] ?? 0;
+        if (Date.now() - fetchedAt < 5 * 60_000) continue;
+        if (!first) await new Promise((r) => window.setTimeout(r, CHESSDUELLO_ANALYTICS_GAP_MS));
+        first = false;
+        if (cancelled) return;
+        try {
+          const byDay = await fetchChessDuelloDayPuzzles(student.chessDuelloMemberId!.trim(), student.clubId, 14);
+          duelloFetchedAtRef.current[student.id] = Date.now();
+          if (!cancelled) setDuelloPuzzlesByStudent((prev) => ({ ...prev, [student.id]: byDay }));
+        } catch {
+          duelloFetchedAtRef.current[student.id] = Date.now() - 4 * 60_000; // 1 dk sonra tekrar dene
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [panelTab, duelloStudentsKey, programStudents]);
 
   const programDayCompletion = useMemo((): Record<number, DayCompletionStatus> => {
     if (!programHomework) return {};

@@ -196,7 +196,8 @@ export const ClubLeaderboard: React.FC<Props> = ({
   const [period, setPeriod] = useState<LeaderboardPeriod>('week');
   const [rankMode, setRankMode] = useState<LeaderboardRankMode>('activity');
   const [showClanBoard, setShowClanBoard] = useState(false);
-  const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  // Tüm kulüp satırları (önbellek/birleştirme için); ekranda yalnızca seçili hedefin öğrencileri gösterilir.
+  const [rawEntries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [fetching, setFetching] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
@@ -213,6 +214,15 @@ export const ClubLeaderboard: React.FC<Props> = ({
     () => peerStudentsOverride ?? getClubPeerStudents(allStudents, anchorStudent),
     [allStudents, anchorStudent, peerStudentsOverride],
   );
+
+  // Şube/branş/grup/kişi filtresi: birleştirme mantığı eski satırları silmediği için görünümde süzülür ve yeniden sıralanır.
+  const entries = useMemo(() => {
+    if (!peerStudentsOverride) return rawEntries;
+    const ids = new Set(peerStudentsOverride.map((st) => String(st.id)));
+    return rawEntries
+      .filter((e) => ids.has(String(e.studentId)))
+      .map((e, i) => (e.rank === i + 1 ? e : { ...e, rank: i + 1 }));
+  }, [rawEntries, peerStudentsOverride]);
 
   const clubName = useMemo(() => clubDisplayName(anchorStudent), [anchorStudent]);
   const bounds = useMemo(() => getPeriodBounds(period), [period]);
@@ -290,7 +300,7 @@ export const ClubLeaderboard: React.FC<Props> = ({
 
   useEffect(() => { peersRef.current = peers; }, [peers]);
   useEffect(() => { homeworkAttemptsRef.current = homeworkAttempts; }, [homeworkAttempts]);
-  useEffect(() => { entriesRef.current = entries; }, [entries]);
+  useEffect(() => { entriesRef.current = rawEntries; }, [rawEntries]);
   useEffect(() => { snapshotKeyRef.current = snapshotKey; }, [snapshotKey]);
   useEffect(() => { clubScopeRef.current = clubScope; }, [clubScope]);
   useEffect(() => { resolvedClubIdRef.current = resolvedClubId; }, [resolvedClubId]);

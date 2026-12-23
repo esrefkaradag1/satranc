@@ -720,12 +720,17 @@ const Attendance: React.FC = () => {
           setAnalysisError('Öğrenci kartında ChessDuello üye eşlemesi yok.');
           return;
         }
+        const cid = student.clubId?.trim() || undefined;
         const [t, a, m] = await Promise.all([
-          chessduelloTraining(id),
-          chessduelloAnalytics(id, undefined, 30),
-          chessduelloMember(id).then((r) => r.data ?? null).catch(() => null),
+          chessduelloTraining(id, cid).then((r) => r.data ?? null).catch(() => null),
+          chessduelloAnalytics(id, cid, 30).then((r) => r.data ?? null).catch(() => null),
+          chessduelloMember(id, cid).then((r) => r.data ?? null).catch(() => null),
         ]);
-        setDuelloData({ member: m, training: t.data, analytics: a.data });
+        if (!t && !a && !m) {
+          setAnalysisError('ChessDuello verisi alınamadı. Kulüp için ChessDuello API anahtarı tanımlı mı ve üye eşlemesi doğru mu kontrol edin.');
+          return;
+        }
+        setDuelloData({ member: m, training: t, analytics: a });
       } else if (platform === 'lichess') {
         const username = student.lichessUsername?.trim();
         if (!username) {

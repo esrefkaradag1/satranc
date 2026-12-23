@@ -1101,24 +1101,40 @@ const ChessBoard: React.FC = () => {
     }
   }, [showToast]);
 
-  const categories = [...new Set(puzzles.map(p => p.category))].sort();
+  const categories = React.useMemo(() => [...new Set(puzzles.map(p => p.category))].sort(), [puzzles]);
 
-  const filteredPuzzles = puzzles.filter(p => {
-    if (puzzleSourceFilter === 'lichess' && p.source !== 'lichess') return false;
-    if (puzzleSourceFilter === 'custom' && p.source !== 'custom' && p.source != null) return false;
-    if (puzzleSearch && !p.title.toLowerCase().includes(puzzleSearch.toLowerCase()) && !p.theme?.toLowerCase().includes(puzzleSearch.toLowerCase())) return false;
-    if (puzzleDiffFilter !== 'all' && p.difficulty !== puzzleDiffFilter) return false;
-    if (puzzleCatFilter !== 'all' && p.category !== puzzleCatFilter) return false;
-    if (puzzleThemeFilter !== 'all' && !puzzleHasLichessTheme(p, puzzleThemeFilter)) return false;
-    if (puzzleRatingBandFilter !== 'all') {
-      const band = PRACTICE_RATING_BANDS.find((b) => b.id === puzzleRatingBandFilter);
+  const deferredPuzzleSearch = React.useDeferredValue(puzzleSearch);
+  const filteredPuzzles = React.useMemo(() => {
+    const q = deferredPuzzleSearch.trim().toLowerCase();
+    const band = puzzleRatingBandFilter !== 'all'
+      ? PRACTICE_RATING_BANDS.find((b) => b.id === puzzleRatingBandFilter)
+      : undefined;
+    return puzzles.filter(p => {
+      if (puzzleSourceFilter === 'lichess' && p.source !== 'lichess') return false;
+      if (puzzleSourceFilter === 'custom' && p.source !== 'custom' && p.source != null) return false;
+      if (q && !p.title.toLowerCase().includes(q) && !p.theme?.toLowerCase().includes(q)) return false;
+      if (puzzleDiffFilter !== 'all' && p.difficulty !== puzzleDiffFilter) return false;
+      if (puzzleCatFilter !== 'all' && p.category !== puzzleCatFilter) return false;
+      if (puzzleThemeFilter !== 'all' && !puzzleHasLichessTheme(p, puzzleThemeFilter)) return false;
       if (band) {
         const pr = estimatePuzzleRating(p);
         if (pr < band.min || pr > band.max) return false;
       }
-    }
-    return true;
-  });
+      return true;
+    });
+  }, [puzzles, puzzleSourceFilter, deferredPuzzleSearch, puzzleDiffFilter, puzzleCatFilter, puzzleThemeFilter, puzzleRatingBandFilter]);
+
+  // Her kart gerçek bir react-chessboard örneği; binlerce bulmaca aynı anda render edilince
+  // ekran donuyordu. Sayfa sayfa (artımlı) gösterilir, filtre değişince başa dönülür.
+  const PUZZLE_PAGE_SIZE = 24;
+  const [puzzleVisibleCount, setPuzzleVisibleCount] = useState(PUZZLE_PAGE_SIZE);
+  useEffect(() => {
+    setPuzzleVisibleCount(PUZZLE_PAGE_SIZE);
+  }, [puzzleSourceFilter, deferredPuzzleSearch, puzzleDiffFilter, puzzleCatFilter, puzzleThemeFilter, puzzleRatingBandFilter]);
+  const visiblePuzzles = React.useMemo(
+    () => filteredPuzzles.slice(0, puzzleVisibleCount),
+    [filteredPuzzles, puzzleVisibleCount],
+  );
 
   const selectedPuzzleSet = React.useMemo(() => new Set(selectedPuzzleIds), [selectedPuzzleIds]);
   const selectedInViewCount = React.useMemo(
@@ -1802,7 +1818,7 @@ const ChessBoard: React.FC = () => {
                 </div>
               </div>
             ) : (
-              filteredPuzzles.map(puzzle => (
+              visiblePuzzles.map(puzzle => (
                 <div key={puzzle.id} className="bg-slate-900/60 p-6 rounded-lg border border-white/5 flex flex-col items-center shadow-xl relative group hover:shadow-2xl transition-all">
                   {bulkSelectMode && (
                     <button
@@ -1870,6 +1886,18 @@ const ChessBoard: React.FC = () => {
               ))
             )}
           </div>
+
+          {filteredPuzzles.length > visiblePuzzles.length && (
+            <div className="flex justify-center mt-6">
+              <button
+                type="button"
+                onClick={() => setPuzzleVisibleCount((n) => n + PUZZLE_PAGE_SIZE * 2)}
+                className="px-6 py-3 rounded-lg bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-600/30 text-xs font-black uppercase tracking-wider"
+              >
+                Daha fazla göster ({visiblePuzzles.length}/{filteredPuzzles.length})
+              </button>
+            </div>
+          )}
 
           {/* Lichess Import Modal */}
           {showImportModal && (
@@ -2069,7 +2097,7 @@ const ChessBoard: React.FC = () => {
                     </div>
                   ) : (
                     <div className="max-h-[420px] overflow-y-auto space-y-2 pr-1 scrollbar-thin">
-                      {hwFilteredPuzzles.map(p => {
+                      {hwFilteredPuzzles.slice(0, 60).map(p => {
                         const selected = hwSelectedPuzzles.includes(p.id);
                         return (
                           <button key={p.id} onClick={() => toggleHwPuzzle(p.id)} className={`w-full flex items-center gap-3 p-3 rounded-lg border text-left transition-all ${selected ? 'bg-indigo-600/15 border-indigo-500/40' : 'bg-black/20 border-white/5 hover:bg-white/5'}`}>
@@ -2094,6 +2122,11 @@ const ChessBoard: React.FC = () => {
                           </button>
                         );
                       })}
+                      {hwFilteredPuzzles.length > 60 && (
+                        <p className="text-[11px] text-slate-500 text-center py-2">
+                          İlk 60 / {hwFilteredPuzzles.length} bulmaca gösteriliyor — aramayı daraltın.
+                        </p>
+                      )}
                     </div>
                   )}
 
