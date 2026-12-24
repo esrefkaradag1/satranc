@@ -38,7 +38,7 @@ const TAB_ICON: Record<PublicTab, React.ComponentType<{ className?: string }>> =
 const TAB_HELP: Partial<Record<PublicTab, { title: string; lines: string[] }>> = {
   parent: {
     title: 'Veli girişi',
-    lines: ['Kullanıcı: öğrenci no veya veli telefonu', 'Şifre: veli PIN\'i (yoksa telefonun son 4 hanesi)'],
+    lines: ['Kullanıcı: öğrenci no veya veli telefonu', 'Şifre: size iletilen veli şifresi'],
   },
   student: {
     title: 'Öğrenci girişi',
@@ -243,7 +243,7 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
         return;
       }
       setParentLoading(false);
-      setParentError('Giriş başarısız. Öğrenci no veya telefon ile PIN kontrol edin.');
+      setParentError('Giriş başarısız. Bilgilerinizi kontrol edip tekrar deneyin.');
       return;
     }
     setParentLoading(true);
@@ -474,7 +474,7 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
                     </div>
                   </div>
                   <div>
-                    <label className={labelCls}>Veli PIN'i (veya telefon son 4 hane)</label>
+                    <label className={labelCls}>Şifre</label>
                     <div className={inputWrap}>
                       <div className={iconSlot}><Lock className="w-4 h-4" /></div>
                       <input type="password" value={parentPin} onChange={(e) => setParentPin(e.target.value)} placeholder="••••" className={inputInner} autoComplete="current-password" />
