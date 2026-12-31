@@ -74,7 +74,7 @@ import {
   removeTrainingGroupLessonsFromList,
 } from './lib/syncGroupLessons';
 import { attendanceRecordsShareSession } from './lib/attendanceSession';
-import { getPermissionsForAuth, hasPermission as checkPermission, defaultPermissionsForRole, resolveCustomRoleIdForAuth } from './lib/rolePermissions';
+import { getPermissionsForAuth, hasPermission as checkPermission, defaultPermissionsForRole, resolveCustomRoleIdForAuth, withImpliedPermissions } from './lib/rolePermissions';
 import {
   loadRolesLocal,
   loadRolePermissionsLocal,
@@ -2490,7 +2490,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return getPermissionsForAuth(auth, rolePermissionMap, customRoleId, rolesLoaded);
   }, [auth, coaches, clubs, rolePermissionMap, rolesLoaded]);
 
-  const authPermissions = useMemo(() => getAuthPermissions(), [getAuthPermissions]);
+  const authPermissions = useMemo(() => withImpliedPermissions(getAuthPermissions(), auth?.role), [getAuthPermissions, auth?.role]);
 
   const hasAuthPermission = useCallback(
     (key: string) => {

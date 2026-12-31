@@ -8,6 +8,7 @@ import StudentDetail from './components/StudentDetail';
 import StudentPanel from './components/StudentPanel';
 import Login from './components/Login';
 import ChessBoard from './components/ChessBoard';
+import WorksheetPage from './components/worksheet/WorksheetPage';
 import BranchGroupManagement from './components/BranchGroupManagement';
 import CorporateStructure from './components/CorporateStructure';
 import Finance from './components/Finance';
@@ -282,6 +283,8 @@ const AdminLayout: React.FC<{ onLogout?: () => void }> = ({ onLogout }) => {
         return <LiveLesson />;
       case 'puzzles':
         return <ChessBoard />;
+      case 'worksheets':
+        return <WorksheetPage />;
       case 'study':
         return <StudyPage />;
       case 'homework':
@@ -599,6 +602,8 @@ const CoachLayout: React.FC<{ onLogout?: () => void }> = ({ onLogout }) => {
         return <LiveLesson />;
       case 'puzzles':
         return <ChessBoard />;
+      case 'worksheets':
+        return <WorksheetPage />;
       case 'study':
         return <StudyPage />;
       case 'homework':

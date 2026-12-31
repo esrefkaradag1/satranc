@@ -44,6 +44,7 @@ import ChessDuelloPanel from './ChessDuelloPanel';
 import LeaderboardPage from './leaderboard/LeaderboardPage';
 import Homework from './Homework';
 import ChessBoard from './ChessBoard';
+import WorksheetPage from './worksheet/WorksheetPage';
 import StudyPage from './StudyPage';
 import LiveLesson from './LiveLesson';
 import Curriculum from './Curriculum';
@@ -710,6 +711,8 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
         return <Homework />;
       case 'puzzles':
         return <ChessBoard />;
+      case 'worksheets':
+        return <WorksheetPage />;
       case 'study':
         return <StudyPage />;
       case 'lessons':

@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, FileText, CheckSquare, BarChart3, 
   Wallet, MessageCircle, Video, Image, ExternalLink,   Trophy,
   CalendarCheck, BookOpen, ShieldCheck, Box, CalendarDays, Grid, CreditCard, User, Building2,
-  GraduationCap, TrendingUp, MessageSquare, BookMarked, UserCog, Phone, Globe, Bell, Target, Swords
+  GraduationCap, TrendingUp, MessageSquare, BookMarked, UserCog, Phone, Globe, Bell, Target, Swords, Printer
 } from 'lucide-react';
 
 /** Menü öğesi ikon kutusu rengi: Tailwind sınıfı (bg-* veya gradient) */
@@ -180,6 +180,7 @@ export const COACH_NAV_CATEGORIES: NavCategory[] = [
     items: [
       { id: 'lessons', label: 'Canlı Ders', icon: <Video className="w-5 h-5" />, iconColor: 'violet' },
       { id: 'puzzles', label: 'Bulmaca Yönetimi', icon: <FileText className="w-5 h-5" />, iconColor: 'amber' },
+      { id: 'worksheets', label: 'Çalışma Kağıdı', icon: <Printer className="w-5 h-5" />, iconColor: 'indigo' },
       { id: 'study', label: 'Çalışma', icon: <BookMarked className="w-5 h-5" />, iconColor: 'teal' },
       { id: 'homework', label: 'Ödev Yönetimi', icon: <CheckSquare className="w-5 h-5" />, iconColor: 'teal' },
       { id: 'curriculum', label: 'Ders Programı & Müfredat', icon: <BookOpen className="w-5 h-5" />, iconColor: 'indigo' },

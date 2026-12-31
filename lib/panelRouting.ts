@@ -14,6 +14,7 @@ export const TAB_TO_SLUG: Record<string, string> = {
   applications: 'basvurular',
   'demo-applications': 'demo-basvurulari',
   puzzles: 'bulmaca-yonetimi',
+  worksheets: 'calisma-kagidi',
   study: 'bulmaca-yeni',
   tournaments: 'turnuvalar',
   homework: 'odev-yonetimi',

@@ -24,6 +24,12 @@ const EXTRA_COACH: PermissionDef[] = [
   { key: 'student-detail', label: 'Öğrenci Detay', category: 'Öğrenci İşleri', panel: 'coach' },
 ];
 
+/** Çalışma Kağıdı ayrı izin istemez: Bulmaca Yönetimi izni olan personel görür (kayıtlı roller değişmez). */
+export function withImpliedPermissions(allowed: Set<string>, role: string | undefined): Set<string> {
+  const staff = role === 'admin' || role === 'club' || role === 'coach';
+  return staff && allowed.has('puzzles') ? new Set([...allowed, 'worksheets']) : allowed;
+}
+
 function fromNav(categories: NavCategory[], panel: RolePanel): PermissionDef[] {
   const out: PermissionDef[] = [];
   for (const cat of categories) {
@@ -32,7 +38,7 @@ function fromNav(categories: NavCategory[], panel: RolePanel): PermissionDef[] {
         for (const sub of item.subItems) {
           out.push({ key: sub.id, label: sub.label, category: cat.title, panel });
         }
-      } else {
+      } else if (item.id !== 'worksheets') {
         out.push({ key: item.id, label: item.label, category: cat.title, panel });
       }
     }
