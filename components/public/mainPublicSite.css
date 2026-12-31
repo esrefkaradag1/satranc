@@ -156,6 +156,7 @@
   border-radius: 8px;
   cursor: pointer;
   transition: color 0.15s, background 0.15s;
+  white-space: nowrap;
 }
 
 .ms-nav-link:hover,
@@ -191,6 +192,13 @@
 
   .ms-header-login {
     display: inline-flex;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .ms-nav-link {
+    font-size: 0.82rem;
+    padding-inline: 0.45rem;
   }
 }
 

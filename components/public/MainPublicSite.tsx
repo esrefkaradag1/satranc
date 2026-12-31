@@ -36,6 +36,7 @@ import type { MainSiteContent } from '../../types';
 import { createDemoApplicationAsync } from '../../services/demoApplicationStorage';
 import { fetchClientIp } from '../../services/applicationStorage';
 import { useDashboard3DEnabled } from '../dashboard/useDashboard3D';
+import { UkdCalculator } from '../ukd/UkdCalculator';
 import './mainPublicSite.css';
 
 const PublicHero3D = React.lazy(() => import('./PublicHero3D'));
@@ -51,6 +52,7 @@ const NAV: { id: MainSitePageId; label: string }[] = [
   { id: 'kurumsal', label: 'Kurumsal' },
   { id: 'egitimler', label: 'Özellikler' },
   { id: 'antrenman', label: 'Nasıl çalışır' },
+  { id: 'ukd-hesapla', label: 'UKD Hesapla' },
   { id: 'galeri', label: 'Galeri' },
   { id: 'deneme-dersi', label: 'Demo' },
   { id: 'iletisim', label: 'İletişim' },
@@ -447,6 +449,8 @@ const MainPublicSite: React.FC<Props> = ({ previewContent, previewPage, onCloseP
               </section>
             ) : null}
 
+            <UkdSection />
+
             <section className="ms-section" id="demo">
               <div className="ms-container grid grid-cols-1 lg:grid-cols-2 gap-10 items-start">
                 <div className="ms-demo-card">
@@ -559,6 +563,8 @@ const MainPublicSite: React.FC<Props> = ({ previewContent, previewPage, onCloseP
             setDemoForm={setDemoForm}
             onSubmit={handleDemoSubmit}
           />
+        ) : page === 'ukd-hesapla' ? (
+          <UkdSection page />
         ) : page === 'iletisim' ? (
           <ContactPage site={site} onDemo={() => go('deneme-dersi')} />
         ) : (
@@ -667,6 +673,21 @@ const MainPublicSite: React.FC<Props> = ({ previewContent, previewPage, onCloseP
 };
 
 export default MainPublicSite;
+
+function UkdSection({ page = false }: { page?: boolean }) {
+  const Title = page ? 'h1' : 'h2';
+  return (
+    <section className={`ms-section ${page ? '' : 'alt'}`} id="ukd">
+      <div className="ms-container" style={{ maxWidth: '58rem' }}>
+        <Title className="ms-h2">UKD puanınızı hesaplayın</Title>
+        <p className="ms-lead mt-2 mb-6">
+          Chess-results turnuva bağlantısını yapıştırın veya maçlarınızı elle girin; turnuva sonrası UKD puanınızı görün.
+        </p>
+        <UkdCalculator />
+      </div>
+    </section>
+  );
+}
 
 function PageHero({
   eyebrow,

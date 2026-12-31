@@ -92,6 +92,7 @@ import { STUDENT_NAV_CATEGORIES } from '../constants';
 import { clubDisplayForStudent } from '../lib/clubDisplay';
 import { normalizeClubKey } from '../lib/clubScope';
 import { filterNavByPermissions } from '../lib/rolePermissions';
+import { UkdCalculator } from './ukd/UkdCalculator';
 import { isServerMode } from '../apiConfig';
 import { apiHomeworksForStudent, apiScheduleForStudent } from '../services/backendApi';
 import { getServiceSupabase, isSupabaseBackend } from '../services/supabase';
@@ -262,7 +263,7 @@ function rankTournamentParticipants(t: Tournament): TournamentRankRow[] {
   return rows;
 }
 
-type PanelTab = 'summary' | 'leaderboard' | 'chessduello' | 'schedule' | 'puzzles' | 'puzzle-practice' | 'study' | 'tournaments' | 'attendance' | 'profile' | 'live-lesson' | 'gallery' | 'payments' | 'dues' | 'analyses' | 'private-lesson' | 'ukd' | 'lichess' | 'chesscom' | 'messages' | 'notifications';
+type PanelTab = 'summary' | 'leaderboard' | 'chessduello' | 'schedule' | 'puzzles' | 'puzzle-practice' | 'study' | 'tournaments' | 'attendance' | 'profile' | 'live-lesson' | 'gallery' | 'payments' | 'dues' | 'analyses' | 'private-lesson' | 'ukd' | 'ukd-hesapla' | 'lichess' | 'chesscom' | 'messages' | 'notifications';
 
 
 const STUDENT_PANEL_REFRESH_TABS = new Set<PanelTab>(['summary', 'schedule', 'payments', 'dues', 'attendance', 'profile', 'analyses', 'private-lesson']);
@@ -293,6 +294,7 @@ const PANEL_TAB_TO_SLUG: Record<PanelTab, string> = {
   analyses: 'analizler',
   'private-lesson': 'ozel-ders',
   ukd: 'ukd',
+  'ukd-hesapla': 'ukd-hesapla',
   lichess: 'lichess',
   chesscom: 'chesscom',
   messages: 'mesajlar',
@@ -1001,6 +1003,7 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
         allowed.add('chesscom');
       }
     }
+    allowed.add('ukd-hesapla');
     return allowed;
   }, [panelPermissions, viewAs]);
 
@@ -2406,6 +2409,16 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
             formatDateTR={formatDateTR}
             onOpenPayments={() => setActiveTab('payments')}
           />
+        )}
+
+        {activeTab === 'ukd-hesapla' && student && (
+          <div className="animate-in fade-in duration-300 mx-auto max-w-4xl space-y-4">
+            <div>
+              <h1 className="text-2xl font-bold text-white">UKD Hesapla</h1>
+              <p className="text-sm text-slate-400">Turnuvadan sonra UKD puanının ne olacağını görün.</p>
+            </div>
+            <UkdCalculator key={student.id} initialUkd={student.ukd} studentName={student.name} />
+          </div>
         )}
 
         {activeTab === 'ukd' && student && (

@@ -30,6 +30,9 @@ export function withImpliedPermissions(allowed: Set<string>, role: string | unde
   return staff && allowed.has('puzzles') ? new Set([...allowed, 'worksheets']) : allowed;
 }
 
+/** Ayrı izin satırı olmayan menüler: Çalışma Kağıdı (bulmaca izniyle), UKD Hesapla (her öğrenci/veli). */
+const UNLISTED_NAV_IDS = new Set(['worksheets', 'ukd-hesapla']);
+
 function fromNav(categories: NavCategory[], panel: RolePanel): PermissionDef[] {
   const out: PermissionDef[] = [];
   for (const cat of categories) {
@@ -38,7 +41,7 @@ function fromNav(categories: NavCategory[], panel: RolePanel): PermissionDef[] {
         for (const sub of item.subItems) {
           out.push({ key: sub.id, label: sub.label, category: cat.title, panel });
         }
-      } else if (item.id !== 'worksheets') {
+      } else if (!UNLISTED_NAV_IDS.has(item.id)) {
         out.push({ key: item.id, label: item.label, category: cat.title, panel });
       }
     }

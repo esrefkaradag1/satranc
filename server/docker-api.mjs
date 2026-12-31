@@ -27,6 +27,7 @@ import { trainingNotifyHandler, startTrainingNotifyScheduler } from '../lib/trai
 import { whatsappApiGetHandler, whatsappApiPostHandler } from '../lib/whatsappApi.mjs';
 import { chessduelloApiHandler } from '../lib/chessduelloCoachApi.mjs';
 import { fetchUkdFromTsfServer } from '../lib/tsfUkdFetch.mjs';
+import { chessResultsHandler } from '../lib/chessResults.mjs';
 import { aiHandler } from '../lib/aiProxy.mjs';
 import { authorizeApiRequest } from '../lib/apiAuth.mjs';
 import { loginHandler, legacyParentLoginHandler } from '../lib/authLogin.mjs';
@@ -621,6 +622,11 @@ export async function dispatchApi(req, res, url) {
     }
     if (path === '/api/chesscom-games') {
       await handleChessComGames(url, res);
+      return true;
+    }
+    if (path === '/api/chess-results' && req.method === 'GET') {
+      const result = await chessResultsHandler(qp(url, 'tnr'), qp(url, 'snr'));
+      sendJson(res, result.status, result.body);
       return true;
     }
     if (path === '/api/lichess-proxy') {

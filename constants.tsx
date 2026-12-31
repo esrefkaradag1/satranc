@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, FileText, CheckSquare, BarChart3, 
   Wallet, MessageCircle, Video, Image, ExternalLink,   Trophy,
   CalendarCheck, BookOpen, ShieldCheck, Box, CalendarDays, Grid, CreditCard, User, Building2,
-  GraduationCap, TrendingUp, MessageSquare, BookMarked, UserCog, Phone, Globe, Bell, Target, Swords, Printer
+  GraduationCap, TrendingUp, MessageSquare, BookMarked, UserCog, Phone, Globe, Bell, Target, Swords, Printer, Calculator
 } from 'lucide-react';
 
 /** Menü öğesi ikon kutusu rengi: Tailwind sınıfı (bg-* veya gradient) */
@@ -351,6 +351,7 @@ export const STUDENT_NAV_CATEGORIES: NavCategory[] = [
       { id: 'leaderboard', label: 'Lider Tablosu', icon: <Trophy className="w-5 h-5" />, iconColor: 'amber' },
       { id: 'chessduello', label: 'ChessDuello', icon: <Swords className="w-5 h-5" />, iconColor: 'violet' },
       { id: 'analyses', label: 'Performans Analizi', icon: <BarChart3 className="w-5 h-5" />, iconColor: 'indigo' },
+      { id: 'ukd-hesapla', label: 'UKD Hesapla', icon: <Calculator className="w-5 h-5" />, iconColor: 'violet' },
       { id: 'ukd', label: 'UKD/FIDE', icon: <Trophy className="w-5 h-5" />, iconColor: 'amber' },
       { id: 'lichess', label: 'Lichess', icon: <ExternalLink className="w-5 h-5" />, iconColor: 'teal' },
       { id: 'chesscom', label: 'Chess.com', icon: <ExternalLink className="w-5 h-5" />, iconColor: 'emerald' },

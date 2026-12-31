@@ -400,6 +400,7 @@ export type MainSitePageId =
   | 'antrenman'
   | 'galeri'
   | 'iletisim'
+  | 'ukd-hesapla'
   | 'kvkk'
   | 'gizlilik'
   | 'kullanim'
@@ -413,6 +414,7 @@ export const MAIN_SITE_PAGE_SLUGS: MainSitePageId[] = [
   'antrenman',
   'galeri',
   'iletisim',
+  'ukd-hesapla',
   'kvkk',
   'gizlilik',
   'kullanim',

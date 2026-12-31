@@ -63,6 +63,7 @@ const DEV_GET_ROUTES = new Set([
   '/api/chesscom-puzzle-latest',
   '/api/chesscom-puzzle',
   '/api/external-game-snapshot',
+  '/api/chess-results',
   '/api/lichess-proxy',
   '/api/chessduello',
 ]);
@@ -127,6 +128,9 @@ function devApiPlugin(env: Record<string, string>): Plugin {
                 result = await whatsappApiGetHandler(fullUrl, env);
               } else if (route === '/api/chessduello') {
                 result = await chessduelloApiHandler('GET', fullUrl, {}, env);
+              } else if (route === '/api/chess-results') {
+                const { chessResultsHandler } = await import('./lib/chessResults.mjs');
+                result = await chessResultsHandler(parsed.searchParams.get('tnr'), parsed.searchParams.get('snr'));
               } else if (route === '/api/chesscom-member-stats') {
                 const username = parsed.searchParams.get('username')?.trim().toLowerCase() ?? '';
                 const type = parsed.searchParams.get('type')?.trim().toLowerCase() || 'rated';
