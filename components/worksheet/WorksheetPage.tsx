@@ -275,12 +275,12 @@ const WorksheetPage: React.FC = () => {
   const toggleAnswers = (value: 'inline' | 'page') => update({ answers: sheet.answers === value ? 'none' : value });
 
   return (
-    <div className="ws overflow-hidden rounded-2xl border border-slate-200 bg-white">
-      <div className="space-y-3 border-b border-slate-200 p-3 sm:p-4">
+    <div className="ws overflow-hidden rounded-2xl border border-white/10 bg-slate-800/40">
+      <div className="space-y-3 border-b border-white/10 p-3 sm:p-4">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="ws-btn" aria-pressed={panelOpen} onClick={() => setPanelOpen((v) => !v)}><Library className="h-4 w-4" />Kütüphane</button>
           <h1 className="text-lg font-extrabold">Çalışma Kağıdı</h1>
-          <p className="text-sm text-slate-600">{sheet.questions.length} soru · {dirty ? 'Kaydedilmemiş değişiklik var' : sheet.updatedAt ? 'Kaydedildi' : 'Yeni kağıt'}</p>
+          <p className="text-sm text-slate-300">{sheet.questions.length} soru · {dirty ? 'Kaydedilmemiş değişiklik var' : sheet.updatedAt ? 'Kaydedildi' : 'Yeni kağıt'}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <select className="ws-input !w-auto font-bold" aria-label="Kağıt boyutu" value={sheet.paper} onChange={(e) => update({ paper: e.target.value as Worksheet['paper'] })}><option value="a4">A4 (210×297)</option><option value="a5">A5 (148×210)</option></select>
@@ -308,24 +308,24 @@ const WorksheetPage: React.FC = () => {
           <div className="flex flex-col gap-2 sm:flex-row">
             <label className="flex-1"><span className="ws-label">QR kod bağlantısı</span>
               <input className="ws-input" type="url" value={sheet.qrUrl} onChange={(e) => update({ qrUrl: e.target.value })} placeholder="Video bağlantısı (YouTube vb.)" />
-              {qrInvalid ? <span className="mt-1 block text-sm text-red-700">Geçerli bir bağlantı yazın.</span> : null}</label>
+              {qrInvalid ? <span className="mt-1 block text-sm text-rose-300">Geçerli bir bağlantı yazın.</span> : null}</label>
             <label className="sm:w-64"><span className="ws-label">QR açıklaması (isteğe bağlı)</span>
               <input className="ws-input" value={sheet.qrLabel} maxLength={50} onChange={(e) => update({ qrLabel: e.target.value })} placeholder="Ör. Çözüm videosu" /></label>
           </div>
         ) : null}
-        {missingAnswers ? <p className="text-sm font-semibold text-amber-700">{missingAnswers} sorunun cevabı girilmemiş.</p> : null}
+        {missingAnswers ? <p className="text-sm font-semibold text-amber-300">{missingAnswers} sorunun cevabı girilmemiş.</p> : null}
       </div>
 
       <div className={panelOpen ? 'lg:grid lg:grid-cols-[18rem_minmax(0,1fr)]' : ''}>
         {panelOpen ? (
-          <aside className="space-y-4 border-b border-slate-200 p-3 lg:border-b-0 lg:border-r">
+          <aside className="space-y-4 border-b border-white/10 p-3 lg:border-b-0 lg:border-r">
             <div className="space-y-2">
               <div className="flex items-center justify-between"><h2 className="font-extrabold">Soru Kütüphanesi</h2>
                 <button type="button" className="ws-icon" aria-label="Kütüphaneyi gizle" onClick={() => setPanelOpen(false)}><X className="h-4 w-4" /></button></div>
               <button type="button" className="ws-btn ws-primary w-full" onClick={async () => { if (await replace(newWorksheet())) setSection(null); }}><FilePlus2 className="h-4 w-4" />Yeni çalışma</button>
-              {listState === 'loading' ? <p className="text-sm text-slate-600">Yükleniyor…</p>
+              {listState === 'loading' ? <p className="text-sm text-slate-300">Yükleniyor…</p>
                 : listState !== 'ready' ? (
-                  <div className="space-y-2"><p role="alert" className="text-sm text-red-700">{listState}</p>
+                  <div className="space-y-2"><p role="alert" className="text-sm text-rose-300">{listState}</p>
                     <button type="button" onClick={() => void refresh()} className="ws-btn">Yeniden dene</button></div>
                 ) : (
                   <QuestionLibrary
@@ -338,7 +338,7 @@ const WorksheetPage: React.FC = () => {
                 )}
             </div>
 
-            <div className="space-y-2 border-t border-slate-200 pt-4">
+            <div className="space-y-2 border-t border-white/10 pt-4">
               <h2 className="font-extrabold">Kayıtlı kağıtlar</h2>
               <label className="block"><span className="ws-label">Kağıt başlığı</span>
                 <input className="ws-input" value={sheet.title} maxLength={80} onChange={(e) => update({ title: e.target.value })} /></label>
@@ -347,14 +347,14 @@ const WorksheetPage: React.FC = () => {
               </button>
               <ul>
                 {mine.sheets.map((s) => (
-                  <li key={s.id} className={`flex items-center rounded-lg ${s.id === sheet.id ? 'bg-blue-50' : 'hover:bg-slate-100'}`}>
+                  <li key={s.id} className={`flex items-center rounded-lg ${s.id === sheet.id ? 'bg-indigo-500/20' : 'hover:bg-white/5'}`}>
                     <button type="button" onClick={() => void replace(s)} className="min-w-0 flex-1 px-2 py-2 text-left">
                       <span className="block truncate text-sm font-semibold">{s.title}</span>
-                      <span className="block truncate text-xs text-slate-600">{[s.folder, `${s.questions.length} soru`, s.updatedAt ? new Date(s.updatedAt).toLocaleDateString('tr-TR') : ''].filter(Boolean).join(' · ')}</span>
+                      <span className="block truncate text-xs text-slate-300">{[s.folder, `${s.questions.length} soru`, s.updatedAt ? new Date(s.updatedAt).toLocaleDateString('tr-TR') : ''].filter(Boolean).join(' · ')}</span>
                     </button>
-                    <button type="button" title="Kopyasını aç" aria-label={`${s.title} kopyasını aç`} className="p-2 text-slate-500 hover:text-slate-900"
+                    <button type="button" title="Kopyasını aç" aria-label={`${s.title} kopyasını aç`} className="p-2 text-slate-400 hover:text-white"
                       onClick={() => void replace({ ...s, id: crypto.randomUUID(), title: `${s.title} (kopya)`, updatedAt: undefined }, true)}><Copy className="h-4 w-4" /></button>
-                    <button type="button" title="Sil" aria-label={`${s.title} kağıdını sil`} className="p-2 text-slate-500 hover:text-red-700" onClick={() => void remove(s)}><Trash2 className="h-4 w-4" /></button>
+                    <button type="button" title="Sil" aria-label={`${s.title} kağıdını sil`} className="p-2 text-slate-400 hover:text-rose-300" onClick={() => void remove(s)}><Trash2 className="h-4 w-4" /></button>
                   </li>
                 ))}
               </ul>
@@ -362,10 +362,10 @@ const WorksheetPage: React.FC = () => {
           </aside>
         ) : null}
 
-        <div className="min-w-0 bg-slate-100 p-3 sm:p-6">
+        <div className="min-w-0 bg-slate-950/40 p-3 sm:p-6">
           <div ref={previewRef}>
             {empty ? (
-              <p className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-600">Kağıt boş. Yukarıdan yeni soru ekleyin, bulmaca arşivinden seçin ya da fotoğraf veya PGN yükleyin.</p>
+              <p className="rounded-xl border border-dashed border-white/15 p-12 text-center text-sm text-slate-300">Kağıt boş. Yukarıdan yeni soru ekleyin, bulmaca arşivinden seçin ya da fotoğraf veya PGN yükleyin.</p>
             ) : (
               <div className="mx-auto flex w-fit flex-col gap-6 [&>section]:shadow-xl" style={{ zoom }}>
                 <WorksheetSheets sheet={sheet} controls={{

@@ -60,11 +60,11 @@ export const AddQuestionsModal: React.FC<{
   return createPortal(
     <div className="ws ws-overlay">
       <div role="dialog" aria-modal="true" aria-label="Soru ekle" className="ws-modal flex max-h-full max-w-4xl flex-col">
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 p-4">
-          <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+        <div className="flex items-center justify-between gap-3 border-b border-white/10 p-4">
+          <div className="flex flex-wrap gap-1 rounded-xl bg-black/30 p-1">
             {([['archive', 'Bulmaca arşivi'], ['sheets', 'Kayıtlı kağıtlar'], ['text', 'PGN / FEN']] as const).map(([key, label]) => (
               <button key={key} type="button" aria-pressed={source === key} onClick={() => { setSource(key); setLimit(PAGE); setPicked(new Map()); }}
-                className={`rounded-lg px-3 py-2 text-xs font-bold ${source === key ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'}`}>{label}</button>
+                className={`rounded-lg px-3 py-2 text-xs font-bold ${source === key ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white'}`}>{label}</button>
             ))}
           </div>
           <button type="button" onClick={onClose} aria-label="Kapat" className="ws-icon"><X className="w-5 h-5" /></button>
@@ -73,7 +73,7 @@ export const AddQuestionsModal: React.FC<{
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {source === 'text' ? (
             <div className="space-y-3">
-              <p className="text-sm text-slate-600">PGN metnini veya her satıra bir FEN yapıştırın. FEN başlıklı PGN'lerde hamleler cevap olur; normal oyunlarda oyunun son konumu soru olarak eklenir.</p>
+              <p className="text-sm text-slate-300">PGN metnini veya her satıra bir FEN yapıştırın. FEN başlıklı PGN'lerde hamleler cevap olur; normal oyunlarda oyunun son konumu soru olarak eklenir.</p>
               <button type="button" onClick={() => fileRef.current?.click()} className="ws-btn"><FileUp className="w-4 h-4" />Dosya seç (.pgn, .txt)</button>
               <input ref={fileRef} type="file" accept=".pgn,.txt,.fen,text/plain" className="hidden" onChange={async (e) => {
                 const file = e.target.files?.[0];
@@ -82,7 +82,7 @@ export const AddQuestionsModal: React.FC<{
               }} />
               <textarea className={"ws-input font-mono"} rows={12} value={text} onChange={(e) => setText(e.target.value)} aria-label="PGN veya FEN metni" spellCheck={false} />
               {text.trim() ? (
-                <p className="text-sm text-slate-600">{parsed.questions.length} soru bulundu{parsed.failed ? <span className="text-amber-700"> · {parsed.failed} kayıt okunamadı ve atlanacak</span> : null}</p>
+                <p className="text-sm text-slate-300">{parsed.questions.length} soru bulundu{parsed.failed ? <span className="text-amber-300"> · {parsed.failed} kayıt okunamadı ve atlanacak</span> : null}</p>
               ) : null}
             </div>
           ) : (
@@ -95,7 +95,7 @@ export const AddQuestionsModal: React.FC<{
                   </select>
                 ) : null}
               </div>
-              {items.length === 0 ? <p className="p-10 text-center text-sm text-slate-500">{source === 'archive' ? 'Uygun bulmaca bulunamadı.' : 'Kayıtlı kağıtlarda uygun soru yok.'}</p> : null}
+              {items.length === 0 ? <p className="p-10 text-center text-sm text-slate-400">{source === 'archive' ? 'Uygun bulmaca bulunamadı.' : 'Kayıtlı kağıtlarda uygun soru yok.'}</p> : null}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 {items.map((item) => {
                   const on = picked.has(item.key);
@@ -106,11 +106,11 @@ export const AddQuestionsModal: React.FC<{
                         if (!next.delete(item.key)) next.set(item.key, item.question);
                         return next;
                       })}
-                      className={`relative rounded-xl border p-2 text-left ${on ? 'border-blue-600 bg-blue-50' : 'border-slate-200 bg-white hover:border-slate-400'}`}>
+                      className={`relative rounded-xl border p-2 text-left ${on ? 'border-indigo-400 bg-indigo-500/20' : 'border-white/10 bg-slate-900/50 hover:border-white/30'}`}>
                       <span className="block rounded bg-white p-1"><DiagramBoard fen={item.question.fen} flipped={item.question.flipped} /></span>
-                      <span className="mt-1.5 block truncate text-xs font-bold text-slate-900">{item.label}</span>
-                      <span className="block truncate text-xs text-slate-500">{item.sub}</span>
-                      {on ? <Check className="absolute right-2 top-2 h-6 w-6 rounded-full bg-blue-600 p-1 text-white" /> : null}
+                      <span className="mt-1.5 block truncate text-xs font-bold text-white">{item.label}</span>
+                      <span className="block truncate text-xs text-slate-400">{item.sub}</span>
+                      {on ? <Check className="absolute right-2 top-2 h-6 w-6 rounded-full bg-indigo-600 p-1 text-white" /> : null}
                     </button>
                   );
                 })}
@@ -122,7 +122,7 @@ export const AddQuestionsModal: React.FC<{
           )}
         </div>
 
-        <div className="border-t border-slate-200 p-4 text-right">
+        <div className="border-t border-white/10 p-4 text-right">
           <button type="button" disabled={count === 0}
             onClick={() => onAdd(source === 'text' ? parsed.questions : [...picked.values()].map((x) => newQuestion(x)))}
             className="ws-btn ws-primary">

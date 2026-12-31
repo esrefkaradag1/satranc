@@ -68,19 +68,19 @@ export const QuestionLibrary: React.FC<{
       })}
 
       {active ? (
-        <div className="border-t border-slate-200 pt-3">
+        <div className="border-t border-white/10 pt-3">
           <div className="mb-2 flex items-center gap-2">
             <h3 className="min-w-0 flex-1 text-sm font-extrabold">{active} ({items.length})</h3>
             {items.length ? <button type="button" className="ws-btn ws-primary ws-small" onClick={() => onOpenAll(active)}>Tümünü aç</button> : null}
             {isDefaultSection(active) ? null : <button type="button" className="ws-icon ws-danger" title="Alt bölümü sil" aria-label={`${active} bölümünü sil`} onClick={() => onDeleteSection(active)}><Trash2 className="h-4 w-4" /></button>}
           </div>
-          {items.length === 0 ? <p className="text-sm text-slate-600">Bu bölüm boş. Kağıttaki bir sorunun kitap simgesine basarak buraya kaydedebilirsiniz.</p> : (
+          {items.length === 0 ? <p className="text-sm text-slate-300">Bu bölüm boş. Kağıttaki bir sorunun kitap simgesine basarak buraya kaydedebilirsiniz.</p> : (
             <ul className="space-y-2">
               {items.map((item, i) => (
-                <li key={item.id} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white p-2">
-                  <span className="w-14 shrink-0"><DiagramBoard fen={item.question.fen} flipped={item.question.flipped} /></span>
+                <li key={item.id} className="flex items-center gap-2 rounded-lg border border-white/10 bg-slate-900/60 p-2">
+                  <span className="w-14 shrink-0 rounded bg-white"><DiagramBoard fen={item.question.fen} flipped={item.question.flipped} /></span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-semibold text-slate-600">{i + 1}. {item.question.note || item.question.answer || 'Soru'}</span>
+                    <span className="block truncate text-xs font-semibold text-slate-300">{i + 1}. {item.question.note || item.question.answer || 'Soru'}</span>
                     <button type="button" className="ws-btn ws-small mt-1" onClick={() => onUse(item)}>Kağıda ekle</button>
                   </span>
                   <button type="button" className="ws-icon ws-danger" aria-label={`${i + 1}. soruyu kütüphaneden sil`} title="Kütüphaneden sil" onClick={() => onDelete(item)}><X className="h-4 w-4" /></button>

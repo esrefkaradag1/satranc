@@ -154,7 +154,7 @@ export const QuestionEditor: React.FC<{
                   const b = parseBoard(e.target.value);
                   if (b) changeFen(buildFen(b, fenTurn(e.target.value), hasCastling(e.target.value)), true);
                 }} />
-              {parseBoard(fenText) ? null : <span className="mt-1 block text-sm text-red-700">FEN geçersiz; son geçerli konum gösteriliyor.</span>}
+              {parseBoard(fenText) ? null : <span className="mt-1 block text-sm text-rose-300">FEN geçersiz; son geçerli konum gösteriliyor.</span>}
             </label>
             <div className="grid grid-cols-2 gap-3">
               <label><span className="ws-label">Hamle sırası</span>
@@ -172,13 +172,13 @@ export const QuestionEditor: React.FC<{
                 </span>
               </div>
               <input id="ws-answer" className="ws-input" value={answer} maxLength={300} onChange={(e) => setAnswer(e.target.value)} placeholder="Ör. 1. Qxf7#" />
-              {playing ? <p className={`mt-1.5 text-sm ${problem ? 'text-red-700' : 'text-slate-600'}`}>{problem ?? 'Doğru hamleleri tahtada oynayın; cevap kendiliğinden yazılır.'}</p> : null}
+              {playing ? <p className={`mt-1.5 text-sm ${problem ? 'text-rose-300' : 'text-slate-300'}`}>{problem ?? 'Doğru hamleleri tahtada oynayın; cevap kendiliğinden yazılır.'}</p> : null}
             </div>
             <label className="block"><span className="ws-label">Açıklama / Not (kağıtta Hamle satırında görünür)</span>
               <input className="ws-input" value={note} maxLength={80} onChange={(e) => setNote(e.target.value)} placeholder="Ör. 2 hamlede mat, çatalı bul" />
             </label>
 
-            <details className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <details className="rounded-xl border border-white/10 bg-slate-900/40 p-3">
               <summary className="cursor-pointer text-sm font-bold">Tahta dizme</summary>
               <div className="mt-3 space-y-1.5">
                 {(['KQRBNP', 'kqrbnp'] as const).map((row) => (
@@ -188,7 +188,7 @@ export const QuestionEditor: React.FC<{
                       return (
                         <button key={p} type="button" aria-pressed={!playing && tool === p} aria-label={`${white ? 'Beyaz' : 'Siyah'} ${NAMES[p.toUpperCase()]}`}
                           onClick={() => pickTool(p)}
-                          className={`mx-auto aspect-square w-full max-w-[3.25rem] rounded-lg border p-1 ${!playing && tool === p ? 'border-blue-600 bg-blue-100' : 'border-slate-300 bg-white hover:bg-slate-100'}`}>
+                          className={`mx-auto aspect-square w-full max-w-[3.25rem] rounded-lg border p-1 ${!playing && tool === p ? 'border-amber-400 bg-amber-300' : 'border-transparent bg-slate-300 hover:bg-white'}`}>
                           {defaultPieces[`${white ? 'w' : 'b'}${p.toUpperCase()}`]?.()}
                         </button>
                       );
@@ -202,7 +202,7 @@ export const QuestionEditor: React.FC<{
                   <button type="button" onClick={() => { setPlaying(false); changeFen(START_FEN); }} className="ws-btn ws-small"><RotateCcw className="h-4 w-4" />Başlangıç</button>
                 </div>
                 <label className="flex items-center gap-2 pt-1 text-sm">
-                  <input type="checkbox" className="h-4 w-4 accent-blue-600" checked={hasCastling(fen)} onChange={(e) => changeFen(buildFen(board, fenTurn(fen), e.target.checked))} />
+                  <input type="checkbox" className="h-4 w-4 accent-indigo-500" checked={hasCastling(fen)} onChange={(e) => changeFen(buildFen(board, fenTurn(fen), e.target.checked))} />
                   Rok yapılabilir (şah ve kale yerindeyse)
                 </label>
               </div>

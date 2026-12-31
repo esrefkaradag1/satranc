@@ -138,7 +138,7 @@ export const PlayBoardModal: React.FC<{
             </svg>
           </div>
           {promotion.element}
-          <p className="mt-3 hidden text-center text-sm text-slate-600 sm:block">Sol tık: oyna / sürükle · Sağ tık: daire / ok çiz (Shift: kırmızı, Alt: mavi, Ctrl: sarı)</p>
+          <p className="mt-3 hidden text-center text-sm text-slate-300 sm:block">Sol tık: oyna / sürükle · Sağ tık: daire / ok çiz (Shift: kırmızı, Alt: mavi, Ctrl: sarı)</p>
           <div className="mt-3 flex flex-wrap justify-center gap-2 sm:hidden">{actions}</div>
         </div>
       </div>
