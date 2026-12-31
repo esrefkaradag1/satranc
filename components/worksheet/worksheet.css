@@ -1,0 +1,64 @@
+/* Çalışma Kağıdı stüdyosu: panelden bağımsız açık tema */
+.ws { color: #0f172a; color-scheme: light; }
+
+.ws-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+  min-height: 40px; padding: 0 0.8rem; border: 1px solid #cbd5e1; border-radius: 10px;
+  background: #fff; color: #0f172a; font-size: 0.85rem; font-weight: 700; white-space: nowrap;
+}
+.ws-btn:hover { background: #f1f5f9; }
+.ws-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.ws-btn[aria-pressed='true'] { background: #dbeafe; border-color: #2563eb; color: #1e40af; }
+.ws-btn.ws-primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+.ws-btn.ws-primary:hover { background: #1d4ed8; }
+.ws-btn.ws-small { min-height: 34px; padding: 0 0.6rem; font-size: 0.78rem; }
+
+.ws-input {
+  width: 100%; min-height: 40px; padding: 0.4rem 0.7rem; border: 1px solid #cbd5e1; border-radius: 10px;
+  background: #fff; color: #0f172a; font-size: 0.875rem; outline: none;
+}
+.ws-input::placeholder { color: #64748b; }
+.ws-input:focus-visible, .ws-btn:focus-visible, .ws-icon:focus-visible, .ws-section:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+.ws-label { display: block; margin-bottom: 0.35rem; font-size: 0.82rem; font-weight: 700; color: #334155; }
+
+.ws-icon {
+  display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex-shrink: 0;
+  border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155;
+}
+.ws-icon:hover { background: #f1f5f9; color: #0f172a; }
+.ws-icon.ws-danger:hover { background: #fee2e2; color: #b91c1c; }
+
+.ws-folder { border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; overflow: hidden; }
+.ws-folder > button {
+  display: flex; align-items: center; gap: 0.4rem; width: 100%; min-height: 40px; padding: 0 0.7rem;
+  background: #f1f5f9; font-size: 0.85rem; font-weight: 800; text-align: left;
+}
+.ws-section {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; width: 100%; min-height: 36px;
+  padding: 0 0.6rem; border-radius: 8px; font-size: 0.85rem; font-weight: 600; color: #334155; text-align: left;
+}
+.ws-section:hover { background: #e2e8f0; }
+.ws-section[aria-current='true'] { background: #dbeafe; color: #1e40af; }
+.ws-count { font-size: 0.75rem; font-weight: 700; color: #64748b; font-variant-numeric: tabular-nums; }
+
+/* Soru kartındaki düğmeler kağıtla birlikte ölçeklenir */
+.ws-card-actions { display: flex; gap: 0.6mm; margin-left: auto; }
+.ws-card-actions button, .ws-card-move button {
+  display: inline-flex; align-items: center; justify-content: center; width: 4.6mm; height: 4.4mm;
+  border: 1px solid #cbd5e1; border-radius: 1mm; background: #fff; color: #334155;
+}
+.ws-card-actions button:hover, .ws-card-move button:hover { background: #dbeafe; color: #1e40af; }
+.ws-card-actions button.ws-danger:hover { background: #fee2e2; color: #b91c1c; }
+.ws-card-actions svg, .ws-card-move svg { width: 2.9mm; height: 2.9mm; }
+.ws-card-move { position: absolute; right: 1mm; bottom: 7mm; display: flex; flex-direction: column; gap: 0.6mm; opacity: 0; transition: opacity 0.15s; }
+.group:hover .ws-card-move, .group:focus-within .ws-card-move { opacity: 1; }
+.ws-card-move button:disabled { opacity: 0.35; }
+
+.ws-overlay {
+  position: fixed; inset: 0; z-index: 150; display: flex; align-items: center; justify-content: center;
+  padding: 0.75rem; background: rgba(15, 23, 42, 0.6);
+}
+.ws-modal { width: 100%; max-height: 100%; border-radius: 16px; background: #fff; box-shadow: 0 25px 50px rgba(15, 23, 42, 0.35); overflow-y: auto; }
+.ws-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.9rem 1.1rem; border-bottom: 1px solid #e2e8f0; }
+.ws-modal-head h2 { font-size: 1.1rem; font-weight: 800; }
+.ws-modal-foot { display: flex; justify-content: flex-end; gap: 0.5rem; padding: 0.9rem 1.1rem; border-top: 1px solid #e2e8f0; }

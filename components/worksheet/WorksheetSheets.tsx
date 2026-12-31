@@ -42,7 +42,7 @@ export const DiagramBoard: React.FC<{ fen: string; flipped?: boolean }> = React.
 const Sheet: React.FC<{ sheet: Worksheet; footer: string; heading: string; answerKey?: boolean; children: React.ReactNode }> = ({ sheet, footer, heading, answerKey, children }) => {
   const paper = PAPERS[sheet.paper];
   const small = sheet.paper === 'a5';
-  const qrUrl = safeHttpUrl(sheet.qrUrl);
+  const qrUrl = qrLink(sheet);
   return (
     <section
       className="worksheet-sheet"
@@ -76,13 +76,18 @@ const Sheet: React.FC<{ sheet: Worksheet; footer: string; heading: string; answe
   );
 };
 
-const footerHeight = (sheet: Worksheet) => (safeHttpUrl(sheet.qrUrl) ? 19 : 4);
+const qrLink = (sheet: Worksheet) => (sheet.qrOn ? safeHttpUrl(sheet.qrUrl) : null);
+const footerHeight = (sheet: Worksheet) => (qrLink(sheet) ? 19 : 4);
 
-/** Kağıdın tüm sayfaları. renderControls yalnızca ekrandaki önizlemede verilir. */
+/** Kağıdın tüm sayfaları. Düğmeler yalnızca ekrandaki önizlemede (controls) bulunur. */
 export const WorksheetSheets: React.FC<{
   sheet: Worksheet;
-  renderControls?: (question: WorksheetQuestion, index: number) => React.ReactNode;
-}> = ({ sheet, renderControls }) => {
+  controls?: {
+    actions: (question: WorksheetQuestion, index: number) => React.ReactNode;
+    onTurn: (question: WorksheetQuestion) => void;
+    onOpen: (question: WorksheetQuestion) => void;
+  };
+}> = ({ sheet, controls }) => {
   const { cols, rows } = LAYOUTS[sheet.layout];
   const paper = PAPERS[sheet.paper];
   const perPage = cols * rows;
@@ -111,25 +116,40 @@ export const WorksheetSheets: React.FC<{
             {questions.map((q, i) => {
               const index = page * perPage + i;
               const white = fenTurn(q.fen) === 'w';
+              const badge = (
+                <>
+                  <span style={{ width: '2mm', height: '2mm', borderRadius: '50%', border: '0.3mm solid #0f172a', background: white ? '#fff' : '#0f172a', flexShrink: 0 }} />
+                  {cols > 2 ? '' : 'Hamle: '}{white ? 'Beyaz' : 'Siyah'}
+                </>
+              );
+              const badgeStyle: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: '0.8mm', whiteSpace: 'nowrap', fontWeight: 700, fontSize: '0.85em', border: '0.2mm solid #cbd5e1', borderRadius: '3mm', padding: '0.3mm 1.4mm', color: '#0f172a', background: '#f8fafc' };
               return (
                 <div key={q.id} className="group" style={{ position: 'relative', border: '0.25mm solid #cbd5e1', borderRadius: '1.5mm', padding: '1mm 1.5mm', display: 'flex', flexDirection: 'column', alignItems: 'center', overflow: 'hidden', fontSize: `${text}mm`, boxSizing: 'border-box' }}>
                   <div style={{ width: '100%', height: '4.5mm', display: 'flex', alignItems: 'center', gap: '1.5mm', flexShrink: 0 }}>
                     <strong style={{ whiteSpace: 'nowrap' }}>Soru {index + 1}</strong>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.8mm', whiteSpace: 'nowrap' }}>
-                      <span style={{ width: '2mm', height: '2mm', borderRadius: '50%', border: '0.3mm solid #0f172a', background: white ? '#fff' : '#0f172a' }} />
-                      {white ? 'Beyaz' : 'Siyah'} oynar
-                    </span>
+                    {controls
+                      ? <button type="button" title="Hamle sırasını değiştir" style={badgeStyle} onClick={() => controls.onTurn(q)}>{badge}</button>
+                      : <span style={badgeStyle}>{badge}</span>}
+                    {controls?.actions(q, index)}
                   </div>
                   <div style={{ width: `${boardSize}mm`, height: `${boardSize}mm`, flexShrink: 0 }}>
-                    <DiagramBoard fen={q.fen} flipped={q.flipped} />
+                    {controls ? (
+                      <button type="button" title="Büyütüp oynamak için tıklayın" aria-label={`Soru ${index + 1} tahtasını büyüt`} onClick={() => controls.onOpen(q)} style={{ display: 'block', width: '100%', height: '100%', cursor: 'zoom-in' }}>
+                        <DiagramBoard fen={q.fen} flipped={q.flipped} />
+                      </button>
+                    ) : <DiagramBoard fen={q.fen} flipped={q.flipped} />}
                   </div>
-                  <div style={{ width: '100%', height: '6mm', marginTop: 'auto', display: 'flex', alignItems: 'flex-end', gap: '1mm', flexShrink: 0, paddingBottom: '0.8mm', boxSizing: 'border-box' }}>
-                    {q.note ? <em style={{ color: '#475569', maxWidth: '55%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{q.note}</em> : null}
-                    <span style={{ flex: 1, minWidth: 0, minHeight: '1em', borderBottom: '0.25mm solid #475569', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {sheet.answers === 'inline' ? q.answer : ''}
-                    </span>
-                  </div>
-                  {renderControls?.(q, index)}
+                  {sheet.answers === 'inline' && q.answer ? (
+                    <div style={{ width: '100%', height: '5mm', marginTop: 'auto', marginBottom: '0.6mm', flexShrink: 0, boxSizing: 'border-box', padding: '0 1.4mm', lineHeight: '4.5mm', border: '0.25mm solid #a7f3d0', borderRadius: '1mm', background: '#ecfdf5', color: '#065f46', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      Cevap: {q.answer}
+                    </div>
+                  ) : (
+                    <div style={{ width: '100%', height: '6mm', marginTop: 'auto', display: 'flex', alignItems: 'flex-end', gap: '1.2mm', flexShrink: 0, paddingBottom: '0.8mm', boxSizing: 'border-box' }}>
+                      <strong>Hamle:</strong>
+                      {q.note ? <em style={{ color: '#475569', maxWidth: '55%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{q.note}</em> : null}
+                      <span style={{ flex: 1, minWidth: 0, borderBottom: '0.25mm solid #475569' }} />
+                    </div>
+                  )}
                 </div>
               );
             })}

@@ -25,6 +25,8 @@ export interface Worksheet {
   paper: WorksheetPaper;
   layout: WorksheetLayout;
   answers: WorksheetAnswers;
+  /** Kapalıysa bağlantı saklanır ama kağıda basılmaz */
+  qrOn: boolean;
   qrUrl: string;
   qrLabel: string;
   questions: WorksheetQuestion[];
@@ -60,10 +62,22 @@ export const newWorksheet = (): Worksheet => ({
   paper: 'a4',
   layout: '2x3',
   answers: 'none',
+  qrOn: false,
   qrUrl: '',
   qrLabel: '',
   questions: [],
 });
+
+export function normalizeQuestion(q: Partial<WorksheetQuestion> | null | undefined): WorksheetQuestion | null {
+  if (!q || !parseBoard(String(q.fen ?? ''))) return null;
+  return {
+    id: String(q.id || crypto.randomUUID()),
+    fen: String(q.fen),
+    answer: String(q.answer ?? ''),
+    note: String(q.note ?? ''),
+    flipped: !!q.flipped,
+  };
+}
 
 /** Kayıttan/taslaktan gelen veriyi bilinen alanlarla sınırlar. */
 export function normalizeWorksheet(raw: unknown): Worksheet | null {
@@ -79,17 +93,11 @@ export function normalizeWorksheet(raw: unknown): Worksheet | null {
     paper: r.paper && r.paper in PAPERS ? r.paper : base.paper,
     layout: r.layout && r.layout in LAYOUTS ? r.layout : base.layout,
     answers: r.answers === 'inline' || r.answers === 'page' ? r.answers : 'none',
+    qrOn: r.qrOn ?? !!r.qrUrl,
     qrUrl: String(r.qrUrl ?? ''),
     qrLabel: String(r.qrLabel ?? ''),
     questions: (Array.isArray(r.questions) ? r.questions : [])
-      .filter((q) => q && parseBoard(String(q.fen ?? '')))
-      .map((q) => ({
-        id: String(q.id || crypto.randomUUID()),
-        fen: String(q.fen),
-        answer: String(q.answer ?? ''),
-        note: String(q.note ?? ''),
-        flipped: !!q.flipped,
-      })),
+      .flatMap((q) => normalizeQuestion(q) ?? []),
     updatedAt: r.updatedAt,
   };
 }
@@ -142,6 +150,15 @@ export function buildFen(board: BoardMap, turn: 'w' | 'b', castling: boolean): s
       ].join('')
     : '';
   return `${rows.join('/')} ${turn} ${rights || '-'} - 0 1`;
+}
+
+/** Taşlar ekranda yerinde kalır, kare adları ters döner (ters okunmuş fotoğrafı düzeltir). */
+export function flipCoordinates(q: WorksheetQuestion): WorksheetQuestion {
+  const board: BoardMap = {};
+  for (const [square, piece] of Object.entries(parseBoard(q.fen) ?? {})) {
+    board[`${'hgfedcba'['abcdefgh'.indexOf(square[0]!)]}${9 - Number(square[1])}`] = piece;
+  }
+  return { ...q, fen: buildFen(board, fenTurn(q.fen), hasCastling(q.fen)), flipped: !q.flipped };
 }
 
 /** Kurallı hamle kaydı yapılabilir mi? Uygunsa null, değilse neden. */
@@ -248,4 +265,50 @@ export function parseQuestionsText(text: string): { questions: WorksheetQuestion
     }
   }
   return { questions, failed };
+}
+
+/** Soru kütüphanesi: "KLASÖR / Alt bölüm" altında tek tek sorular */
+export interface LibraryQuestion {
+  id: string;
+  clubId?: string;
+  path: string;
+  question: WorksheetQuestion;
+  order: number;
+}
+/** Kullanıcının açtığı (henüz boş olabilen) alt bölüm */
+export interface LibrarySection {
+  id: string;
+  clubId?: string;
+  path: string;
+}
+export interface LibraryFolder {
+  name: string;
+  sections: { name: string; path: string }[];
+}
+
+const DEFAULT_SECTIONS = [
+  'AÇILIŞ / Genel Açılışlar',
+  'OYUNORTASI / Tek Hamlede Matlar',
+  'OYUNORTASI / Çatal',
+  'OYUNORTASI / Şiş',
+  'OYUNORTASI / Açmaz',
+  'OYUNSONU / Temel Oyunsonu',
+];
+export const FIRST_SECTION = DEFAULT_SECTIONS[1]!;
+export const isDefaultSection = (path: string): boolean => DEFAULT_SECTIONS.includes(path);
+
+export const libraryPath = (folder: string, section: string): string => `${folder} / ${section}`;
+/** "/" klasör ayracıdır, ad içinde kullanılamaz. */
+export const cleanName = (name: string): string => name.replace(/\//g, '-').replace(/\s+/g, ' ').trim();
+
+export function buildLibraryTree(paths: string[]): LibraryFolder[] {
+  const folders = new Map<string, LibraryFolder>();
+  for (const path of new Set([...DEFAULT_SECTIONS, ...paths])) {
+    const [folder, ...rest] = path.split(' / ');
+    const name = rest.join(' / ');
+    if (!folder || !name) continue;
+    if (!folders.has(folder)) folders.set(folder, { name: folder, sections: [] });
+    folders.get(folder)!.sections.push({ name, path });
+  }
+  return [...folders.values()];
 }
