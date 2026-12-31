@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from'react';
+import { displayPersonName } from '../lib/personNameUtils';
 import { useApp } from'../AppContext';
 import {
  Search,
@@ -1312,7 +1313,7 @@ const StudentList: React.FC<StudentListProps> = ({ onAddNew, onViewDetail }) => 
  >
  {bulkCoachOptions.map((c) => (
  <option key={c.id} value={c.id}>
- {c.name} ({c.branch})
+ {displayPersonName(c.name)} ({c.branch})
  </option>
  ))}
  </select>
@@ -1440,7 +1441,7 @@ const StudentList: React.FC<StudentListProps> = ({ onAddNew, onViewDetail }) => 
  >
  {editCoachOptions.map((c) => (
   <option key={typeof c === 'string' ? c : c.id} value={typeof c === 'string' ? c : c.id}>
-   {typeof c === 'string' ? c : c.name}
+   {typeof c === 'string' ? (c === PLACEHOLDER_COACH ? c : displayPersonName(c)) : displayPersonName(c.name)}
   </option>
  ))}
  </select>

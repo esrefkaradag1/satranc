@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
+import { displayPersonName } from '../lib/personNameUtils';
+import StudentAvatar from './student/StudentAvatar';
 import {
   Building2, BookOpen, Plus, Trash2, Pencil, ChevronDown, ChevronRight, Clock, UserCircle,
-  UserPlus, Search, Check, X, Package, Briefcase, Calendar,
+  UserPlus, Search, X, Package, Briefcase, Calendar,
 } from 'lucide-react';
 import { useApp } from '../AppContext';
 import type { DisciplineBranch, GroupLessonSlot, LessonPackage, TrainingGroup } from '../types';
 import {
-  WEEKDAY_OPTIONS, applyGroupDefaultsToStudent, emptyLessonSlot, formatLessonSchedule, getGroupMonthlyFee,
+  WEEKDAY_OPTIONS, emptyLessonSlot, formatLessonSchedule, getGroupMonthlyFee,
   activeStudentsInTrainingGroup, studentsInTrainingGroup,
 } from '../lib/trainingGroupUtils';
 import { coachesForClub } from '../lib/orgScope';
@@ -41,7 +43,6 @@ const BranchGroupManagement: React.FC = () => {
     updateLessonPackage,
     removeLessonPackage,
     scopedCoaches: coaches,
-    updateStudent,
     hasAuthPermission,
     auth,
     activeClubBranch,
@@ -88,7 +89,6 @@ const BranchGroupManagement: React.FC = () => {
   const [showStudentModal, setShowStudentModal] = useState(false);
   const [studentModalGroup, setStudentModalGroup] = useState<TrainingGroup | null>(null);
   const [studentSearch, setStudentSearch] = useState('');
-  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [listSearch, setListSearch] = useState('');
 
   const sortedBranches = useMemo(
@@ -152,48 +152,19 @@ const BranchGroupManagement: React.FC = () => {
   const countFrozenInGroup = (group: TrainingGroup) =>
     studentsInTrainingGroup(students, group).filter((s) => s.status === 'inactive').length;
 
-  const enrolledInModalGroup = useMemo(() => {
-    if (!studentModalGroup) return new Set<string>();
-    return new Set(activeStudentsInTrainingGroup(students, studentModalGroup).map((s) => s.id));
-  }, [students, studentModalGroup]);
-
-  const modalStudentOptions = useMemo(() => {
+  const modalStudents = useMemo(() => {
+    if (!studentModalGroup) return [];
     const q = normalizeSearchText(studentSearch);
-    return [...students]
-      .filter((s) => s.status !== 'inactive')
-      .filter((s) => !q || searchIncludesText(s.name, q) || searchIncludesText(s.group, q))
-      .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-  }, [students, studentSearch]);
+    return studentsInTrainingGroup(students, studentModalGroup)
+      .filter((s) => !q || searchIncludesText(s.name, q))
+      .sort((a, b) =>
+        Number(a.status === 'inactive') - Number(b.status === 'inactive') || a.name.localeCompare(b.name, 'tr'));
+  }, [students, studentModalGroup, studentSearch]);
 
-  const openAddStudents = (group: TrainingGroup) => {
+  const openGroupStudents = (group: TrainingGroup) => {
     setStudentModalGroup(group);
     setStudentSearch('');
-    setSelectedStudentIds([]);
     setShowStudentModal(true);
-  };
-
-  const toggleStudentSelection = (id: string) => {
-    if (enrolledInModalGroup.has(id)) return;
-    setSelectedStudentIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
-  };
-
-  const assignStudentsToGroup = () => {
-    if (!studentModalGroup || selectedStudentIds.length === 0) return;
-    const enrolled = countStudentsInGroup(studentModalGroup);
-    const capacity = studentModalGroup.capacity || 0;
-    if (capacity > 0 && enrolled + selectedStudentIds.length > capacity) {
-      showToast(`Kontenjan aşılıyor. Boş yer: ${Math.max(0, capacity - enrolled)}`, 'warning');
-      return;
-    }
-    const defaults = applyGroupDefaultsToStudent(studentModalGroup, disciplineBranches);
-    const coachId =
-      studentModalGroup.coachIds?.length === 1 ? studentModalGroup.coachIds[0] : undefined;
-    selectedStudentIds.forEach((id) => updateStudent(id, { ...defaults, ...(coachId ? { coachId } : {}) }));
-    setShowStudentModal(false);
-    setStudentModalGroup(null);
-    setSelectedStudentIds([]);
   };
 
   const openAddBranch = () => {
@@ -423,7 +394,7 @@ const BranchGroupManagement: React.FC = () => {
   const removeSlot = (idx: number) =>
     setGroupForm((prev) => ({ ...prev, lessonSlots: prev.lessonSlots.filter((_, i) => i !== idx) }));
 
-  const coachName = (id: string) => coaches.find((c) => c.id === id)?.name ?? 'Atanmamış';
+  const coachName = (id: string) => displayPersonName(coaches.find((c) => c.id === id)?.name) || 'Atanmamış';
 
   const groupCoachOptions = useMemo(() => {
     if (!groupParentBranch) return coaches;
@@ -873,8 +844,8 @@ const BranchGroupManagement: React.FC = () => {
                                   <td data-label="Öğr." className="py-2.5 pr-2">
                                     <button
                                       type="button"
-                                      onClick={() => openAddStudents(group)}
-                                      title="Gruba öğrenci ekle"
+                                      onClick={() => openGroupStudents(group)}
+                                      title="Gruptaki öğrencileri gör"
                                       className="px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-300 text-[11px] font-bold hover:bg-teal-500/20 tabular-nums"
                                     >
                                       {enrolled}/{group.capacity || '∞'}{frozen > 0 ? ` · ${frozen} donuk` : ''}
@@ -891,14 +862,6 @@ const BranchGroupManagement: React.FC = () => {
                                   </td>
                                   <td data-label="İşlem" className="py-2.5 text-right rt-col-actions">
                                     <div className="rt-actions-row">
-                                      <button
-                                        type="button"
-                                        onClick={() => openAddStudents(group)}
-                                        className="p-1.5 rounded-lg text-slate-400 hover:bg-emerald-500/15 hover:text-emerald-300"
-                                        title="Öğrenci ekle"
-                                      >
-                                        <UserPlus className="w-3.5 h-3.5" />
-                                      </button>
                                       <button type="button" onClick={() => openEditGroup(group, branch)} className="p-1.5 rounded-lg text-slate-400 hover:bg-amber-500/15 hover:text-amber-300" title="Düzenle">
                                         <Pencil className="w-3.5 h-3.5" />
                                       </button>
@@ -1083,7 +1046,7 @@ const BranchGroupManagement: React.FC = () => {
             <div className="p-6 border-b border-white/5 space-y-1">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h3 className="text-lg font-black text-white">Gruba Öğrenci Ekle</h3>
+                  <h3 className="text-lg font-black text-white">Gruptaki Öğrenciler</h3>
                   <p className="text-xs text-slate-400 mt-1">
                     {studentModalGroup.branchOffice} / {studentModalGroup.discipline} / {studentModalGroup.name}
                   </p>
@@ -1097,7 +1060,7 @@ const BranchGroupManagement: React.FC = () => {
                 </button>
               </div>
               <p className="text-[11px] text-slate-500">
-                Seçilen öğrencilerin şube, branş, grup, ücret ve ders programı profilde güncellenir.
+                Öğrenci eklemek, çıkarmak veya grubunu değiştirmek için öğrenci düzenleme ekranını kullanın.
               </p>
             </div>
             <div className="px-6 py-3 border-b border-white/5">
@@ -1107,7 +1070,7 @@ const BranchGroupManagement: React.FC = () => {
                   type="text"
                   value={studentSearch}
                   onChange={(e) => setStudentSearch(e.target.value)}
-                  placeholder="Öğrenci veya mevcut grup ara..."
+                  placeholder="Öğrenci ara..."
                   className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-sm placeholder:text-slate-500 outline-none focus:border-indigo-500/50"
                 />
               </div>
@@ -1115,69 +1078,34 @@ const BranchGroupManagement: React.FC = () => {
                 <span>
                   {countStudentsInGroup(studentModalGroup)}/{studentModalGroup.capacity || '∞'} kayıtlı
                 </span>
-                <span>{selectedStudentIds.length} seçili</span>
+                {countFrozenInGroup(studentModalGroup) > 0 ? <span>{countFrozenInGroup(studentModalGroup)} donuk</span> : null}
               </div>
             </div>
             <div className="flex-1 overflow-y-auto px-6 py-3 space-y-1 min-h-[200px] max-h-[340px]">
-              {modalStudentOptions.length === 0 ? (
-                <p className="text-sm text-slate-500 text-center py-8">Öğrenci bulunamadı.</p>
+              {modalStudents.length === 0 ? (
+                <p className="text-sm text-slate-500 text-center py-8">
+                  {studentSearch.trim() ? 'Öğrenci bulunamadı.' : 'Bu grupta öğrenci yok.'}
+                </p>
               ) : (
-                modalStudentOptions.map((student) => {
-                  const alreadyIn = enrolledInModalGroup.has(student.id);
-                  const selected = selectedStudentIds.includes(student.id);
-                  return (
-                    <button
-                      key={student.id}
-                      type="button"
-                      disabled={alreadyIn}
-                      onClick={() => toggleStudentSelection(student.id)}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-colors ${
-                        alreadyIn
-                          ? 'bg-teal-500/10 border border-teal-500/20 opacity-70 cursor-default'
-                          : selected
-                            ? 'bg-indigo-500/15 border border-indigo-500/30'
-                            : 'bg-slate-800/40 border border-transparent hover:bg-slate-800 hover:border-white/5'
-                      }`}
-                    >
-                      <span
-                        className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                          alreadyIn
-                            ? 'bg-teal-500/20 border-teal-500/40 text-teal-300'
-                            : selected
-                              ? 'bg-indigo-600 border-indigo-500 text-white'
-                              : 'border-slate-600'
-                        }`}
-                      >
-                        {(alreadyIn || selected) && <Check className="w-3 h-3" />}
-                      </span>
-                      <span className="flex-1 min-w-0">
-                        <span className="block text-sm font-semibold text-white truncate">{student.name}</span>
-                        <span className="block text-[11px] text-slate-500 truncate">
-                          {alreadyIn
-                            ? 'Bu grupta'
-                            : [student.branchOffice, student.branch, student.group].filter(Boolean).join(' · ') || 'Grup atanmamış'}
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })
+                modalStudents.map((student, i) => (
+                  <div key={student.id} className="flex items-center gap-3 px-3 py-2 rounded-lg bg-slate-800/40">
+                    <span className="w-5 text-xs text-slate-500 tabular-nums">{i + 1}</span>
+                    <StudentAvatar student={student} className="w-9 h-9" />
+                    <span className="flex-1 min-w-0 text-sm font-semibold text-white truncate">{student.name}</span>
+                    {student.status === 'inactive' ? (
+                      <span className="shrink-0 rounded-md bg-sky-500/10 px-2 py-0.5 text-xs font-semibold text-sky-300">Donuk</span>
+                    ) : null}
+                  </div>
+                ))
               )}
             </div>
-            <div className="p-6 border-t border-white/5 flex gap-2">
+            <div className="p-6 border-t border-white/5">
               <button
                 type="button"
                 onClick={() => setShowStudentModal(false)}
-                className="flex-1 py-2.5 rounded-lg bg-slate-800 text-slate-300 font-bold text-sm"
+                className="w-full py-2.5 rounded-lg bg-slate-800 text-slate-300 font-bold text-sm hover:bg-slate-700"
               >
-                İptal
-              </button>
-              <button
-                type="button"
-                disabled={selectedStudentIds.length === 0}
-                onClick={assignStudentsToGroup}
-                className="flex-1 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-sm"
-              >
-                {selectedStudentIds.length > 0 ? `${selectedStudentIds.length} öğrenciyi ekle` : 'Öğrenci seçin'}
+                Kapat
               </button>
             </div>
           </div>
@@ -1336,7 +1264,7 @@ const BranchGroupManagement: React.FC = () => {
                               : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
                           }`}
                         >
-                          {c.name}
+                          {displayPersonName(c.name)}
                         </button>
                       );
                     })}
@@ -1413,7 +1341,7 @@ const BranchGroupManagement: React.FC = () => {
                             : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
                         }`}
                       >
-                        {c.name}
+                        {displayPersonName(c.name)}
                       </button>
                     );
                   })}

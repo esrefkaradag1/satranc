@@ -2936,9 +2936,15 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
           const raw = e instanceof Error ? e.message : String(e);
           const code = String((e as { code?: string })?.code ?? '');
           const net = /CAN_NOT_GET_GATEWAY_SERVER|WS_ABORT|NETWORK_TIMEOUT|NETWORK_RESPONSE_ERROR|gateway/i.test(code + ' ' + raw);
+          // Agora sunucusu yanıt verip reddettiyse (hesap/proje sorunu) ağ hatası değildir:
+          // öğrenciye VPN/ağ denetletmek çözmez.
+          const refused = /CAN_NOT_GET_GATEWAY_SERVER/i.test(code + ' ' + raw)
+            && /unknown error|vendor key|appid|token|dynamic key|static key|active status|authorized/i.test(raw);
           const perm = /NOT_ALLOWED|PERMISSION_DENIED|NotAllowedError|DEVICE_NOT_FOUND|NotFoundError/i.test(code + ' ' + raw);
-          const msg = net
-            ? 'Ağ engeli: görüntülü görüşme sunucusuna ulaşılamadı. VPN/proxy ve reklam engelleyiciyi (uBlock, AdGuard vb.) kapatın, güvenlik duvarı/okul-ofis ağı yerine mobil veri deneyin, sayfayı yenileyin. Sorun sürerse Agora proje ayarını (App ID / sertifika) kontrol ettirin.'
+          const msg = refused
+            ? 'Görüntülü görüşme hizmeti bağlantıyı reddetti. Sorun internetinizde değil; yöneticinin Agora hesabını (bakiye/kullanım kotası, proje durumu, App ID) kontrol etmesi gerekiyor.'
+            : net
+            ? 'Ağ engeli: görüntülü görüşme sunucusuna ulaşılamadı. VPN/proxy ve reklam engelleyiciyi (uBlock, AdGuard vb.) kapatın, güvenlik duvarı/okul-ofis ağı yerine mobil veri deneyin ve sayfayı yenileyin.'
             : perm
               ? 'Kamera/mikrofon izni verilmedi veya cihaz bulunamadı. Tarayıcı adres çubuğundan izin verip sayfayı yenileyin.'
               : raw;
@@ -4345,14 +4351,17 @@ const LiveLesson: React.FC<LiveLessonProps> = ({ onBack, isStudentView, roomId: 
     (studentId: string, status: 'present' | 'absent' | 'late' | 'excused') => {
       const id = normalizeStudentId(studentId);
       if (!id || isStudentView) return;
+      const previousMark = sessionMediaRef.current.attendanceMarks?.[id];
       const marks = { ...(sessionMediaRef.current.attendanceMarks ?? {}), [id]: status };
       void pushSessionMediaRemote({ attendanceMarks: marks });
       // Her işaretleme (var / geç / yok / izinli) gerçek durumuyla kaydedilir
       void persistLiveAttendance(id, status).then((ok) => {
         if (!ok) showToast('Yoklama sunucuya kaydedilemedi. Bağlantınızı kontrol edip tekrar deneyin.', 'error');
       });
+      // Aynı durum yeniden işaretlenince (var → geç dahil) veliye ikinci bildirim gitmesin.
+      const markKind = (v?: string) => (v === 'late' ? 'present' : v);
       const student = students.find((s) => normalizeStudentId(s.id) === id);
-      if (student) {
+      if (student && markKind(previousMark) !== markKind(status)) {
         const dateLabel = new Date().toLocaleDateString('tr-TR');
         if (status === 'absent') {
           void dispatchNotification('lesson_absent', {

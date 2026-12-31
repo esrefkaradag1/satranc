@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { displayPersonName } from '../lib/personNameUtils';
 import {
   AlertCircle,
   BookOpen,
@@ -971,7 +972,7 @@ const StudentAdd: React.FC<{
               >
                 {coachOptions.map((c) => (
                   <option key={typeof c === 'string' ? c : c.id} value={typeof c === 'string' ? c : c.id}>
-                    {typeof c === 'string' ? c : c.name}
+                    {typeof c === 'string' ? (c === PLACEHOLDER_COACH ? c : displayPersonName(c)) : displayPersonName(c.name)}
                   </option>
                 ))}
               </select>

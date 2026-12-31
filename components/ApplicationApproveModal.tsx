@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { displayPersonName } from '../lib/personNameUtils';
 import { AlertCircle, BookOpen, Building2, Calendar, CreditCard, GraduationCap, Loader2, UserPlus, X } from 'lucide-react';
 import { useApp } from '../AppContext';
 import type { StudentApplication } from '../lib/applicationTypes';
@@ -656,7 +657,7 @@ const ApplicationApproveModal: React.FC<Props> = ({
               <select value={form.coachId} onChange={(e) => set('coachId')(e.target.value)} className={selectCls}>
                 {coachOptions.map((c) => (
                   <option key={typeof c === 'string' ? c : c.id} value={typeof c === 'string' ? c : c.id}>
-                    {typeof c === 'string' ? c : c.name}
+                    {typeof c === 'string' ? (c === PLACEHOLDER_COACH ? c : displayPersonName(c)) : displayPersonName(c.name)}
                   </option>
                 ))}
               </select>

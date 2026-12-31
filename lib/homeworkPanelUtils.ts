@@ -1,6 +1,6 @@
 import type { Student, TrainingGroup, DisciplineBranch } from '../types';
 
-export type HomeworkPanelTab = 'odev' | 'calisma' | 'program' | 'lider';
+export type HomeworkPanelTab = 'odev' | 'calisma' | 'program' | 'dosya' | 'lider';
 
 export type TargetFilter = {
   branchOffice: string;

@@ -153,6 +153,90 @@ function validateBoardForSave(fen: string): string | null {
   return null;
 }
 
+const staticBoardOptions = (fen: string, boardOrientation: 'white' | 'black' = 'white'): any => ({
+  position: fen,
+  boardOrientation,
+  darkSquareStyle: { backgroundColor: '#779952' },
+  lightSquareStyle: { backgroundColor: '#edeed1' },
+  ...CHESSBOARD_ANIMATION,
+  ...CHESSBOARD_NO_NOTATION,
+  allowDragging: false,
+});
+
+type PuzzleCardActions = {
+  toggle: (id: string) => void;
+  remove: (puzzle: Puzzle) => void;
+  play: (puzzle: Puzzle) => void;
+  addToStudy: (puzzle: Puzzle) => void;
+};
+
+/** Her kart gerçek bir tahta çizer; memo sayesinde soru açılıp kapanınca liste yeniden çizilmez. */
+const PuzzleCard = React.memo(function PuzzleCard({ puzzle, bulkSelectMode, selected, actions }: {
+  puzzle: Puzzle;
+  bulkSelectMode: boolean;
+  selected: boolean;
+  actions: React.MutableRefObject<PuzzleCardActions>;
+}) {
+  return (
+    <div className="bg-slate-900/60 p-6 rounded-lg border border-white/5 flex flex-col items-center shadow-xl relative group hover:shadow-2xl transition-all">
+      {bulkSelectMode && (
+        <button
+          type="button"
+          onClick={() => actions.current.toggle(puzzle.id)}
+          className={`absolute top-3 left-3 z-20 w-9 h-9 rounded-lg border flex items-center justify-center transition-colors ${
+            selected
+              ? 'bg-indigo-600 border-indigo-500 text-white'
+              : 'bg-black/30 border-white/10 text-slate-300 hover:bg-white/5'
+          }`}
+          title={selected ? 'Seçimi kaldır' : 'Seç'}
+        >
+          {selected ? <Check className="w-4 h-4" /> : <CheckSquare className="w-4 h-4" />}
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => actions.current.remove(puzzle)}
+        className="absolute top-3 right-3 z-10 p-2 rounded-lg bg-rose-500/20 text-rose-400 hover:bg-rose-500/40 border border-rose-500/30 transition-colors"
+        title="Bulmacayı sil"
+      >
+        <Trash2 className="w-4 h-4" />
+      </button>
+      <div className="w-full aspect-square mb-5 rounded-lg overflow-hidden border-4 border-[#1e293b] relative flex-shrink-0 shadow-inner bg-slate-800/50">
+        {puzzle.imageData ? (
+          <img src={puzzle.imageData} alt={puzzle.title} className="w-full h-full object-contain" />
+        ) : (() => {
+          const preview = puzzlePlayPreviewState(puzzle);
+          return (
+          <ChessBoardFrame hideCoordinates boardOrientation={preview.orientation}>
+            <Chessboard options={staticBoardOptions(preview.fen, preview.orientation)} />
+          </ChessBoardFrame>
+          );
+        })()}
+        <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-auto backdrop-blur-sm">
+          <button onClick={() => actions.current.play(puzzle)} className="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-black shadow-2xl scale-90 group-hover:scale-100 transition-all uppercase tracking-wider">Hemen Oyna</button>
+        </div>
+      </div>
+      <h4 className="text-sm font-black text-white mb-3 w-full text-left truncate">{puzzle.title}</h4>
+      <div className="w-full mb-3">
+        <button
+          type="button"
+          onClick={() => actions.current.addToStudy(puzzle)}
+          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-teal-600/20 text-teal-300 border border-teal-500/30 hover:bg-teal-600/30 transition-colors text-[11px] font-black uppercase tracking-wider"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          Çalışmaya Ekle
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-1.5 w-full">
+        <span className="px-2.5 py-1 bg-sky-500/20 text-sky-300 rounded-lg text-[10px] uppercase tracking-wider font-black tabular-nums">~{estimatePuzzleRating(puzzle)}</span>
+        <span className={`px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider font-black ${puzzle.difficulty === 'Kolay' ? 'bg-emerald-500/20 text-emerald-400' : puzzle.difficulty === 'Orta' ? 'bg-amber-500/20 text-amber-400' : 'bg-rose-500/20 text-rose-400'}`}>{puzzle.difficulty}</span>
+        <span className="px-2.5 py-1 bg-indigo-500/20 text-indigo-300 rounded-lg text-[10px] uppercase tracking-wider font-black">{puzzle.points}p</span>
+        {puzzle.category && <span className="px-2.5 py-1 bg-slate-700/50 text-slate-400 rounded-lg text-[10px] font-bold truncate max-w-[120px]">{puzzle.category}</span>}
+      </div>
+    </div>
+  );
+});
+
 const ChessBoard: React.FC = () => {
   const { guard: promoGuard, element: promoElement } = usePromotionPicker();
   const { puzzles, addPuzzle, importPuzzles, clearPuzzles, deletePuzzle, scopedStudents: students, scopedHomeworks: homeworks, addHomework, updateHomework, deleteHomework, showToast, confirmDialog } = useApp();
@@ -1145,6 +1229,21 @@ const ChessBoard: React.FC = () => {
   const togglePuzzleSelected = useCallback((id: string) => {
     setSelectedPuzzleIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }, []);
+  const puzzleCardActions = React.useRef<PuzzleCardActions>(null!);
+  puzzleCardActions.current = {
+    toggle: togglePuzzleSelected,
+    play: (puzzle) => playPuzzle(puzzle),
+    addToStudy: (puzzle) => { void handleAddPuzzleToStudy(puzzle); },
+    remove: async (puzzle) => {
+      const ok = await confirmDialog({
+        title: 'Bulmacayı sil',
+        message: `"${puzzle.title}" bulmacasını silmek istediğinize emin misiniz?`,
+        confirmLabel: 'Sil',
+        variant: 'danger',
+      });
+      if (ok) deletePuzzle(puzzle.id);
+    },
+  };
   const clearPuzzleSelection = useCallback(() => setSelectedPuzzleIds([]), []);
   const selectAllFiltered = useCallback(() => {
     setSelectedPuzzleIds((prev) => {
@@ -1284,16 +1383,6 @@ const ChessBoard: React.FC = () => {
     // onPieceClick bağlanmaz: taşa tıklama karenin tıklamasına da yayılır, tek tıklama iki kez işlenirdi.
     onSquareClick: isBrowsing ? undefined : handleSquareClick,
   };
-
-  const staticBoardOptions = (fen: string, boardOrientation: 'white' | 'black' = 'white'): any => ({
-    position: fen,
-    boardOrientation,
-    darkSquareStyle: { backgroundColor: '#779952' },
-    lightSquareStyle: { backgroundColor: '#edeed1' },
-    ...CHESSBOARD_ANIMATION,
-    ...CHESSBOARD_NO_NOTATION,
-    allowDragging: false,
-  });
 
   return (
     <>
@@ -1819,70 +1908,13 @@ const ChessBoard: React.FC = () => {
               </div>
             ) : (
               visiblePuzzles.map(puzzle => (
-                <div key={puzzle.id} className="bg-slate-900/60 p-6 rounded-lg border border-white/5 flex flex-col items-center shadow-xl relative group hover:shadow-2xl transition-all">
-                  {bulkSelectMode && (
-                    <button
-                      type="button"
-                      onClick={() => togglePuzzleSelected(puzzle.id)}
-                      className={`absolute top-3 left-3 z-20 w-9 h-9 rounded-lg border flex items-center justify-center transition-colors ${
-                        selectedPuzzleSet.has(puzzle.id)
-                          ? 'bg-indigo-600 border-indigo-500 text-white'
-                          : 'bg-black/30 border-white/10 text-slate-300 hover:bg-white/5'
-                      }`}
-                      title={selectedPuzzleSet.has(puzzle.id) ? 'Seçimi kaldır' : 'Seç'}
-                    >
-                      {selectedPuzzleSet.has(puzzle.id) ? <Check className="w-4 h-4" /> : <CheckSquare className="w-4 h-4" />}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const ok = await confirmDialog({
-                        title: 'Bulmacayı sil',
-                        message: `"${puzzle.title}" bulmacasını silmek istediğinize emin misiniz?`,
-                        confirmLabel: 'Sil',
-                        variant: 'danger',
-                      });
-                      if (ok) deletePuzzle(puzzle.id);
-                    }}
-                    className="absolute top-3 right-3 z-10 p-2 rounded-lg bg-rose-500/20 text-rose-400 hover:bg-rose-500/40 border border-rose-500/30 transition-colors"
-                    title="Bulmacayı sil"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                  <div className="w-full aspect-square mb-5 rounded-lg overflow-hidden border-4 border-[#1e293b] relative flex-shrink-0 shadow-inner bg-slate-800/50">
-                    {puzzle.imageData ? (
-                      <img src={puzzle.imageData} alt={puzzle.title} className="w-full h-full object-contain" />
-                    ) : (() => {
-                      const preview = puzzlePlayPreviewState(puzzle);
-                      return (
-                      <ChessBoardFrame hideCoordinates boardOrientation={preview.orientation}>
-                        <Chessboard options={staticBoardOptions(preview.fen, preview.orientation)} />
-                      </ChessBoardFrame>
-                      );
-                    })()}
-                    <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-auto backdrop-blur-sm">
-                      <button onClick={() => playPuzzle(puzzle)} className="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-black shadow-2xl scale-90 group-hover:scale-100 transition-all uppercase tracking-wider">Hemen Oyna</button>
-                    </div>
-                  </div>
-                  <h4 className="text-sm font-black text-white mb-3 w-full text-left truncate">{puzzle.title}</h4>
-                  <div className="w-full mb-3">
-                    <button
-                      type="button"
-                      onClick={() => handleAddPuzzleToStudy(puzzle)}
-                      className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-teal-600/20 text-teal-300 border border-teal-500/30 hover:bg-teal-600/30 transition-colors text-[11px] font-black uppercase tracking-wider"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Çalışmaya Ekle
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 w-full">
-                    <span className="px-2.5 py-1 bg-sky-500/20 text-sky-300 rounded-lg text-[10px] uppercase tracking-wider font-black tabular-nums">~{estimatePuzzleRating(puzzle)}</span>
-                    <span className={`px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider font-black ${puzzle.difficulty === 'Kolay' ? 'bg-emerald-500/20 text-emerald-400' : puzzle.difficulty === 'Orta' ? 'bg-amber-500/20 text-amber-400' : 'bg-rose-500/20 text-rose-400'}`}>{puzzle.difficulty}</span>
-                    <span className="px-2.5 py-1 bg-indigo-500/20 text-indigo-300 rounded-lg text-[10px] uppercase tracking-wider font-black">{puzzle.points}p</span>
-                    {puzzle.category && <span className="px-2.5 py-1 bg-slate-700/50 text-slate-400 rounded-lg text-[10px] font-bold truncate max-w-[120px]">{puzzle.category}</span>}
-                  </div>
-                </div>
+                <PuzzleCard
+                  key={puzzle.id}
+                  puzzle={puzzle}
+                  bulkSelectMode={bulkSelectMode}
+                  selected={selectedPuzzleSet.has(puzzle.id)}
+                  actions={puzzleCardActions}
+                />
               ))
             )}
           </div>

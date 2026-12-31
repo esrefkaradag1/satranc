@@ -703,26 +703,32 @@ function hasMissingGameResults(
   return !!stats && stats.games > sumGameResultsByMode(stats.gameResultsByMode).games;
 }
 
-const RESULTS_FILL_KEY = 'lb-results-fill-v1';
+const RESULTS_FILL_KEY = 'lb-results-fill-v2';
+/** Uzun aylık listeler Lichess'te saniyede ~20 maçla akar; 12 sn yetmiyordu. */
+const RESULTS_FETCH_TIMEOUT_MS = 45_000;
+/** Eksik/yarıda kalan listeyi aynı gün yeniden dene (tam sonuç gelirse gün boyu denenmez). */
+const RESULTS_FILL_RETRY_MS = 20 * 60_000;
 
 /** Aynı öğrenci+dönem için sonuç taraması günde bir kez denenir (bulunamazsa sonsuz döngü olmasın). */
 function resultsFillAttemptedToday(studentId: string, bounds: PeriodBounds): boolean {
   try {
     const raw = window.localStorage.getItem(RESULTS_FILL_KEY);
     const map = raw ? (JSON.parse(raw) as Record<string, string>) : {};
-    return map[`${studentId}:${bounds.startMs}`] === istanbulDayKey(new Date());
+    const [day, retryAt] = (map[`${studentId}:${bounds.startMs}`] ?? '').split('|');
+    if (day !== istanbulDayKey(new Date())) return false;
+    return !retryAt || Date.now() < Number(retryAt);
   } catch {
     return false;
   }
 }
 
-function markResultsFillAttempted(studentId: string, bounds: PeriodBounds): void {
+function markResultsFillAttempted(studentId: string, bounds: PeriodBounds, complete: boolean): void {
   try {
     const raw = window.localStorage.getItem(RESULTS_FILL_KEY);
     const map = raw ? (JSON.parse(raw) as Record<string, string>) : {};
     const today = istanbulDayKey(new Date());
-    for (const k of Object.keys(map)) if (map[k] !== today) delete map[k];
-    map[`${studentId}:${bounds.startMs}`] = today;
+    for (const k of Object.keys(map)) if (!map[k]?.startsWith(today)) delete map[k];
+    map[`${studentId}:${bounds.startMs}`] = complete ? today : `${today}|${Date.now() + RESULTS_FILL_RETRY_MS}`;
     window.localStorage.setItem(RESULTS_FILL_KEY, JSON.stringify(map));
   } catch {
     /* depolama yoksa yine çalışır */
@@ -750,12 +756,12 @@ async function fillGameResultsFromGameLists(
     lichessUsername && !lichessSkipped
       ? raceWithTimeout(
         fetchLichessGamesForRange(lichessUsername, bounds.startMs, bounds.endMs).catch(() => []),
-        12_000,
+        RESULTS_FETCH_TIMEOUT_MS,
         () => [],
       )
       : Promise.resolve([]),
     chessComUsername
-      ? raceWithTimeout(fetchChessComGamesForPeriod(chessComUsername, bounds), 12_000, () => [] as ChessComGame[])
+      ? raceWithTimeout(fetchChessComGamesForPeriod(chessComUsername, bounds), RESULTS_FETCH_TIMEOUT_MS, () => [] as ChessComGame[])
       : Promise.resolve([] as ChessComGame[]),
   ]);
 
@@ -771,12 +777,12 @@ async function fillGameResultsFromGameLists(
   if (chessComUsername) {
     for (const g of chessComGames) addChessComGameToByMode(byMode, g, chessComUsername);
   }
+  const t = sumGameResultsByMode(byMode);
   // Lichess limit yüzünden atlandı/yarıda kaldıysa "denendi" sayma; sonraki taramada tekrar dene.
   if (!lichessSkipped && !(lichessUsername && isLichessGloballyRateLimited())) {
-    markResultsFillAttempted(String(student.id), bounds);
+    markResultsFillAttempted(String(student.id), bounds, t.games >= stats.games);
   }
 
-  const t = sumGameResultsByMode(byMode);
   if (t.games <= sumGameResultsByMode(stats.gameResultsByMode).games) return stats;
   return {
     ...stats,
@@ -822,6 +828,46 @@ export async function persistLeaderboardStatsFromActivity(
 }
 
 let clubHarvestInFlight = false;
+let resultsFillInFlight = false;
+
+/**
+ * Toplam maç sayısı G/B/M toplamından büyük kalan öğrencileri maç listelerinden tamamlar.
+ * Günlük taramadan bağımsızdır: Lichess aktivitesi okunamasa da çalışır, öğrencinin
+ * hesabına girmek gerekmez.
+ */
+export async function fillClubMissingGameResults(
+  peers: Student[],
+  homeworkAttempts: HomeworkPuzzleAttempt[],
+  period: LeaderboardPeriod,
+  opts?: { shouldAbort?: () => boolean; onStudent?: (entry: LeaderboardEntry) => void },
+): Promise<void> {
+  if (resultsFillInFlight) return;
+  resultsFillInFlight = true;
+  try {
+    const bounds = getPeriodBounds(period);
+    const remote = await loadRemotePeriodStats(peers.map((p) => String(p.id)), period, bounds.startMs);
+    for (const student of peers) {
+      if (opts?.shouldAbort?.()) return;
+      const server = remote.get(String(student.id)) ?? null;
+      const local = readCachedStudentPeriodStats(student.id, bounds);
+      const stats = local && server ? mergePeriodStatsMax(local, server) : (server ?? local);
+      if (!stats || !hasMissingGameResults(stats)) continue;
+      if (resultsFillAttemptedToday(String(student.id), bounds)) continue;
+      const before = sumGameResultsByMode(stats.gameResultsByMode).games;
+      const filled = await fillGameResultsFromGameLists(stats, student, bounds);
+      if (sumGameResultsByMode(filled.gameResultsByMode).games <= before) continue;
+      writeCachedStudentPeriodStats(student.id, bounds, filled);
+      await saveRemotePeriodStats(student.id, period, bounds.startMs, filled);
+      const ranked = rankLeaderboardEntries(
+        [cachedStudentLeaderboardRow(student, bounds, homeworkAttempts, filled)],
+        'activity',
+      )[0];
+      if (ranked) opts?.onStudent?.(ranked);
+    }
+  } finally {
+    resultsFillInFlight = false;
+  }
+}
 
 export async function harvestStaleLeaderboardStudent(
   peers: Student[],

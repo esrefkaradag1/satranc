@@ -17,7 +17,8 @@ import {
 import StudyCallPanel from './StudyCallPanel';
 import { createStudyCall } from '../services/studyCall';
 import {
-  Study, StudyChapter, StudyChatMessage, BottomTab, LeftTab, StudyView
+  Study, StudyChapter, StudyChatMessage, BottomTab, LeftTab, StudyView,
+  type StudyEvalBarMode,
 } from '../lib/studyTypes';
 import type { Student } from '../types';
 import { StudyMoveTree } from './study/StudyMoveTree';
@@ -32,6 +33,8 @@ import {
   cpLossThresholdForDifficulty, chapterModeBadge, formatChapterListLabel, chapterListLabelMatches,
   loadEditorSelection, saveEditorSelection, EMOJIS, LICHESS_PIECE, studyDisplayEmoji, describeGameOutcome,
   sideToMove, fenToCurrentFen,
+  studyEvalBarMode,
+  withStudyEvalBarMode,
 } from '../lib/studyUtils';
 import { parsePgnBlockToChapter } from '../lib/pgnChapterParse';
 import { promo, usePromotionPicker } from '../lib/promotion';
@@ -3052,7 +3055,12 @@ const StudyPage: React.FC = () => {
   }, []);
   const saveStudySettings = useCallback(() => {
     if (!studyDraft || !settingsStudyId) return;
-    updateAndSaveStudy(settingsStudyId, s => ({ ...s, ...studyDraft }));
+    // Bölümler taslaktan değil güncel çalışmadan alınır: pencere açıkken eklenen hamleler ezilmesin.
+    updateAndSaveStudy(settingsStudyId, s => ({
+      ...s,
+      ...studyDraft,
+      chapters: withStudyEvalBarMode(s.chapters, studyEvalBarMode(studyDraft)),
+    }));
     closeStudySettings();
   }, [studyDraft, settingsStudyId, updateAndSaveStudy, closeStudySettings]);
   const deleteStudy = useCallback(async () => {
@@ -3302,6 +3310,9 @@ const StudyPage: React.FC = () => {
             <div className="grid grid-cols-2 gap-3">
               <Sel label="Sohbet" value={studyDraft.chat} onChange={v => setStudyDraft(d => d ? { ...d, chat: v as any } : d)} options={[['everyone', 'Herkes'], ['members', 'Sadece Üyeler']]} />
               <Sel label="Bilgisayar Analizi" value={studyDraft.computerAnalysis} onChange={v => setStudyDraft(d => d ? { ...d, computerAnalysis: v as any } : d)} options={[['everyone', 'Herkes'], ['members', 'Sadece Üyeler'], ['none', 'Kapalı']]} />
+              {studyDraft.computerAnalysis !== 'none' && studyDraft.chapters.length > 0 ? (
+                <Sel label="Değerlendirme Çubuğu (Öğrenci)" value={studyEvalBarMode(studyDraft)} onChange={v => setStudyDraft(d => d ? { ...d, chapters: withStudyEvalBarMode(d.chapters, v as StudyEvalBarMode) } : d)} options={[['afterGame', 'Maç Bitince'], ['always', 'Her Zaman'], ['off', 'Kapalı']]} />
+              ) : null}
               <Sel label="Açılış Veritabanı" value={studyDraft.openingExplorer} onChange={v => setStudyDraft(d => d ? { ...d, openingExplorer: v as any } : d)} options={[['everyone', 'Herkes'], ['members', 'Sadece Üyeler']]} />
               <Sel label="Klonlama İzni" value={studyDraft.clonePermission} onChange={v => setStudyDraft(d => d ? { ...d, clonePermission: v as any } : d)} options={[['everyone', 'Herkes'], ['members', 'Sadece Üyeler'], ['onlyMe', 'Sadece Ben (Admin)']]} />
               <Sel label="Paylaşım / Dışa Aktarma" value={studyDraft.shareExport} onChange={v => setStudyDraft(d => d ? { ...d, shareExport: v as any } : d)} options={[['everyone', 'Herkes'], ['members', 'Sadece Üyeler'], ['onlyMe', 'Sadece Ben (Admin)']]} />

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { displayPersonName } from '../lib/personNameUtils';
 import {
   Calendar,
   CalendarCheck,
@@ -17,15 +18,8 @@ import {
 import { useApp } from '../AppContext';
 import { coachesForClub } from '../lib/orgScope';
 import { displayablePhotoUrl } from '../lib/studentPhotoUpload';
-import {
-  chessduelloAnalytics,
-  chessduelloMember,
-  chessduelloTraining,
-  type ChessDuelloAnalytics,
-  type ChessDuelloMember,
-  type ChessDuelloTraining,
-} from '../lib/chessduelloClient';
-import ChessDuelloSummaryView from './student/ChessDuelloSummaryView';
+import ChessDuelloRosterModal, { type DuelloRosterItem } from './chessduello/ChessDuelloRosterModal';
+import { useActiveClubId } from '../hooks/useActiveClubId';
 import {
   fetchLichessUser,
   fetchLichessRecentGames,
@@ -61,6 +55,20 @@ import { ResponsiveTable } from './ui/ResponsiveTable';
 
 type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Excused' | null;
 type AnalysisPlatform = 'lichess' | 'chesscom' | 'chessduello';
+
+const ANALYSIS_CACHE_MS = 5 * 60_000;
+const analysisCache = new Map<string, { at: number; value: Promise<unknown> }>();
+
+/** Aynı öğrencinin analizi yeniden açılınca tekrar istek atma; boş/hatalı yanıtı saklama. */
+function analysisCached<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const hit = analysisCache.get(key);
+  if (hit && Date.now() - hit.at < ANALYSIS_CACHE_MS) return hit.value as Promise<T>;
+  const value = load();
+  analysisCache.set(key, { at: Date.now(), value });
+  const drop = () => { if (analysisCache.get(key)?.value === value) analysisCache.delete(key); };
+  value.then((v) => { if (v == null || (Array.isArray(v) && v.length === 0)) drop(); }, drop);
+  return value;
+}
 
 function lichessProfileUrl(username: string): string {
   const u = username.trim();
@@ -316,7 +324,8 @@ const Attendance: React.FC = () => {
   const [listDate, setListDate] = useState(new Date().toISOString().slice(0, 10));
   const [listGroup, setListGroup] = useState('');
   const [listFetched, setListFetched] = useState(false);
-  const [duelloData, setDuelloData] = useState<{ member: ChessDuelloMember | null; training: ChessDuelloTraining | null; analytics: ChessDuelloAnalytics | null } | null>(null);
+  const [analysisGamesLoading, setAnalysisGamesLoading] = useState(false);
+  const analysisReqRef = useRef(0);
   const [analysisModal, setAnalysisModal] = useState<{ student: Student; platform: AnalysisPlatform } | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisError, setAnalysisError] = useState('');
@@ -692,6 +701,7 @@ const Attendance: React.FC = () => {
   const handleListeyiGetir = () => setListFetched(true);
 
   const closeAnalysisModal = useCallback(() => {
+    analysisReqRef.current += 1;
     setAnalysisModal(null);
     setAnalysisError('');
     setAnalysisLoading(false);
@@ -700,76 +710,70 @@ const Attendance: React.FC = () => {
     setChessComProfile(null);
     setChessComStats(null);
     setChessComGames([]);
-    setDuelloData(null);
   }, []);
 
+  /** Profil gelir gelmez pencere dolar; maç listesi arkadan eklenir. Aynı öğrenci tekrar açılınca bellekten gelir. */
   const openAnalysisModal = useCallback(async (student: Student, platform: AnalysisPlatform) => {
+    const req = ++analysisReqRef.current;
+    const live = () => analysisReqRef.current === req;
     setAnalysisModal({ student, platform });
-    setAnalysisLoading(true);
+    setAnalysisLoading(platform !== 'chessduello');
+    setAnalysisGamesLoading(false);
     setAnalysisError('');
     setLichessProfile(null);
     setLichessGames([]);
     setChessComProfile(null);
     setChessComStats(null);
     setChessComGames([]);
-    setDuelloData(null);
+    if (platform === 'chessduello') return;
+    const fail = (msg: string) => { if (live()) setAnalysisError(msg); };
     try {
-      if (platform === 'chessduello') {
-        const id = student.chessDuelloMemberId?.trim();
-        if (!id) {
-          setAnalysisError('Öğrenci kartında ChessDuello üye eşlemesi yok.');
-          return;
-        }
-        const cid = student.clubId?.trim() || undefined;
-        const [t, a, m] = await Promise.all([
-          chessduelloTraining(id, cid).then((r) => r.data ?? null).catch(() => null),
-          chessduelloAnalytics(id, cid, 30).then((r) => r.data ?? null).catch(() => null),
-          chessduelloMember(id, cid).then((r) => r.data ?? null).catch(() => null),
-        ]);
-        if (!t && !a && !m) {
-          setAnalysisError('ChessDuello verisi alınamadı. Kulüp için ChessDuello API anahtarı tanımlı mı ve üye eşlemesi doğru mu kontrol edin.');
-          return;
-        }
-        setDuelloData({ member: m, training: t, analytics: a });
-      } else if (platform === 'lichess') {
+      if (platform === 'lichess') {
         const username = student.lichessUsername?.trim();
-        if (!username) {
-          setAnalysisError('Öğrenci kartında Lichess kullanıcı adı yok.');
-          return;
-        }
-        const profile = await fetchLichessUser(username);
-        if (!profile) {
-          setAnalysisError('Lichess profili bulunamadı.');
-          return;
-        }
-        const games = await fetchLichessRecentGames(username, 10);
+        if (!username) return fail('Öğrenci kartında Lichess kullanıcı adı yok.');
+        const gamesPromise = analysisCached(`lg:${username}`, () => fetchLichessRecentGames(username, 10)).catch(() => []);
+        const profile = await analysisCached(`lp:${username}`, () => fetchLichessUser(username));
+        if (!live()) return;
+        if (!profile) return fail('Lichess profili bulunamadı.');
         setLichessProfile(profile);
-        setLichessGames(games ?? []);
+        setAnalysisLoading(false);
+        setAnalysisGamesLoading(true);
+        const games = await gamesPromise;
+        if (live()) setLichessGames(games ?? []);
       } else {
         const username = student.chessComUsername?.trim();
-        if (!username) {
-          setAnalysisError('Öğrenci kartında Chess.com kullanıcı adı yok.');
-          return;
-        }
-        const [profile, stats, games] = await Promise.all([
-          fetchChessComPlayer(username),
-          fetchChessComStats(username),
-          fetchChessComRecentGames(username, 10),
-        ]);
-        if (!profile) {
-          setAnalysisError('Chess.com profili bulunamadı.');
-          return;
-        }
+        if (!username) return fail('Öğrenci kartında Chess.com kullanıcı adı yok.');
+        const statsPromise = analysisCached(`cs:${username}`, () => fetchChessComStats(username)).catch(() => null);
+        const gamesPromise = analysisCached(`cg:${username}`, () => fetchChessComRecentGames(username, 10)).catch(() => []);
+        const profile = await analysisCached(`cp:${username}`, () => fetchChessComPlayer(username));
+        if (!live()) return;
+        if (!profile) return fail('Chess.com profili bulunamadı.');
         setChessComProfile(profile);
-        setChessComStats(stats);
-        setChessComGames(games ?? []);
+        setAnalysisLoading(false);
+        setAnalysisGamesLoading(true);
+        void statsPromise.then((stats) => { if (live()) setChessComStats(stats); });
+        const games = await gamesPromise;
+        if (live()) setChessComGames(games ?? []);
       }
     } catch {
-      setAnalysisError('Analiz verileri alınırken hata oluştu.');
+      fail('Analiz verileri alınırken hata oluştu.');
     } finally {
-      setAnalysisLoading(false);
+      if (live()) {
+        setAnalysisLoading(false);
+        setAnalysisGamesLoading(false);
+      }
     }
   }, []);
+
+  const activeClubId = useActiveClubId();
+  const duelloRoster = useMemo<DuelloRosterItem[]>(() => {
+    const opened = analysisModal?.platform === 'chessduello' ? analysisModal.student : null;
+    if (!opened) return [];
+    const list = filteredStudents.some((s) => s.id === opened.id) ? filteredStudents : [opened];
+    return list
+      .filter((s) => s.chessDuelloMemberId?.trim())
+      .map((s) => ({ memberId: s.chessDuelloMemberId!.trim(), name: s.name, sub: s.group || undefined }));
+  }, [analysisModal, filteredStudents]);
 
  /** Tek seçim (görseldeki gibi radyo benzeri) */
 const handleStatus = (id: string, status: AttendanceStatus) => {
@@ -877,6 +881,37 @@ const handleStatus = (id: string, status: AttendanceStatus) => {
     currentSessionId,
   ]);
 
+  // Başka bir antrenör aynı oturumu kaydederse açık ekrana yansır; bu ekranda elle
+  // değiştirilen seçimlere dokunulmaz. (Yansımasa kaydederken onun yoklaması silinirdi.)
+  const syncedSessionRef = useRef<{ key: string; statuses: Record<string, AttendanceStatus> } | null>(null);
+  useEffect(() => {
+    if (!showStudents) {
+      syncedSessionRef.current = null;
+      return;
+    }
+    const toDraft: Record<string, AttendanceStatus> = { present: 'Present', absent: 'Absent', late: 'Late', excused: 'Excused' };
+    const statuses: Record<string, AttendanceStatus> = {};
+    for (const r of existingSessionRecords) {
+      statuses[r.studentId] ??= toDraft[r.status] ?? null;
+    }
+    const key = `${date.slice(0, 10)}|${JSON.stringify(sessionDraftRecord)}`;
+    const before = syncedSessionRef.current;
+    syncedSessionRef.current = { key, statuses };
+    if (!before || before.key !== key) return;
+    const changed = [...new Set([...Object.keys(before.statuses), ...Object.keys(statuses)])]
+      .filter((id) => (before.statuses[id] ?? null) !== (statuses[id] ?? null));
+    if (changed.length === 0) return;
+    setAttendance((prev) => {
+      const next = { ...prev };
+      for (const id of changed) {
+        if ((prev[id] ?? null) !== (before.statuses[id] ?? null)) continue;
+        if (statuses[id]) next[id] = statuses[id];
+        else delete next[id];
+      }
+      return next;
+    });
+  }, [showStudents, existingSessionRecords, date, sessionDraftRecord]);
+
   const handleSetAll = (status: AttendanceStatus) => {
     if (!status) return;
     const next: Record<string, AttendanceStatus> = {};
@@ -923,6 +958,15 @@ const handleStatus = (id: string, status: AttendanceStatus) => {
       })).then((ok) => {
         if (ok === false) failedSaves.push(s.name);
       }));
+      // Yoklama yeniden kaydedilince aynı durum için veliye tekrar bildirim gitmesin;
+      // yalnızca ilk kayıtta veya geldi/gelmedi durumu değişince gönderilir.
+      const previous = attendanceRecords.find((r) =>
+        r.studentId === s.id
+        && String(r.date ?? '').slice(0, 10) === dateNorm
+        && attendanceRecordsShareSession(r, sessionDraftRecord));
+      const kind = (v: string | undefined) =>
+        v === 'present' || v === 'late' ? 'present' : v;
+      if (previous && kind(previous.status) === kind(statusMap[st])) return;
       if (st === 'Absent') {
         void dispatchNotification('lesson_absent', {
           student: s,
@@ -1272,7 +1316,7 @@ const handleStatus = (id: string, status: AttendanceStatus) => {
  >
  <option value="">Antrenör Seçiniz</option>
  {attendanceCoaches.map((c) => (
- <option key={c.id} value={c.name}>{c.name}{c.title ? ` · ${c.title}` : ''}</option>
+ <option key={c.id} value={c.name}>{displayPersonName(c.name)}{c.title ? ` · ${c.title}` : ''}</option>
  ))}
  </select>
  {attendanceCoaches.length === 0 && branchOffice && (
@@ -1607,12 +1651,20 @@ disablePresent={isPresentBlocked}
       </div>
     </div>
   )}
-  {analysisModal && (
+  {analysisModal?.platform === 'chessduello' && (
+    <ChessDuelloRosterModal
+      items={duelloRoster}
+      initialMemberId={analysisModal.student.chessDuelloMemberId?.trim() ?? ''}
+      clubId={analysisModal.student.clubId?.trim() || activeClubId || undefined}
+      onClose={closeAnalysisModal}
+    />
+  )}
+  {analysisModal && analysisModal.platform !== 'chessduello' && (
     <div className="modal-overlay z-[70]">
       <div className="modal-panel w-full max-w-5xl overflow-hidden rounded-t-2xl sm:rounded-xl border border-slate-700 bg-white shadow-2xl">
-        <div className={`px-4 py-3 flex items-center justify-between text-white ${analysisModal.platform === 'lichess' ? 'bg-black' : analysisModal.platform === 'chessduello' ? 'bg-violet-700' : 'bg-[#5f8f3f]'}`}>
+        <div className={`px-4 py-3 flex items-center justify-between text-white ${analysisModal.platform === 'lichess' ? 'bg-black' : 'bg-[#5f8f3f]'}`}>
           <div className="font-bold text-sm">
-            {analysisModal.student.name} - {analysisModal.platform === 'lichess' ? 'Lichess Analizi' : analysisModal.platform === 'chessduello' ? 'ChessDuello Analizi' : 'Chess.com Analizi'}
+            {analysisModal.student.name} - {analysisModal.platform === 'lichess' ? 'Lichess Analizi' : 'Chess.com Analizi'}
           </div>
           <button type="button" onClick={closeAnalysisModal} className="p-1 rounded hover:bg-white/20">
             <X className="w-4 h-4" />
@@ -1626,10 +1678,6 @@ disablePresent={isPresentBlocked}
             </div>
           ) : analysisError ? (
             <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-700 px-4 py-3 text-sm">{analysisError}</div>
-          ) : analysisModal.platform === 'chessduello' && duelloData ? (
-            <div className="rounded-2xl bg-slate-900 overflow-hidden">
-              <ChessDuelloSummaryView member={duelloData.member} training={duelloData.training} analytics={duelloData.analytics} />
-            </div>
           ) : analysisModal.platform === 'lichess' && lichessProfile ? (
             <div className="space-y-4">
               <div className="rounded-xl border border-slate-200 p-4 flex flex-wrap items-center gap-4">
@@ -1651,7 +1699,7 @@ disablePresent={isPresentBlocked}
               <div className="rounded-xl border border-slate-200">
                 <div className="px-4 py-3 border-b border-slate-200 text-sm font-bold">Son Oyunlar</div>
                 <div className="p-4 space-y-2">
-                  {lichessGames.length === 0 ? <div className="text-sm text-slate-500">Henüz oyun bulunamadı.</div> : lichessGames.map((g) => (
+                  {lichessGames.length === 0 ? <div className="text-sm text-slate-500">{analysisGamesLoading ? 'Maçlar yükleniyor…' : 'Henüz oyun bulunamadı.'}</div> : lichessGames.map((g) => (
                     <div key={g.id} className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-sm flex flex-wrap gap-2 items-center">
                       <span className="font-semibold">{g.perf || g.speed || 'oyun'}</span>
                       <span className="text-slate-500">{g.opening?.name || 'Acilis bilgisi yok'}</span>
@@ -1680,7 +1728,7 @@ disablePresent={isPresentBlocked}
               <div className="rounded-xl border border-slate-200">
                 <div className="px-4 py-3 border-b border-slate-200 text-sm font-bold">Son Oyunlar</div>
                 <div className="p-4 space-y-2">
-                  {chessComGames.length === 0 ? <div className="text-sm text-slate-500">Henüz oyun bulunamadı.</div> : chessComGames.map((g, i) => (
+                  {chessComGames.length === 0 ? <div className="text-sm text-slate-500">{analysisGamesLoading ? 'Maçlar yükleniyor…' : 'Henüz oyun bulunamadı.'}</div> : chessComGames.map((g, i) => (
                     <div key={g.uuid || g.url || i} className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-sm flex flex-wrap gap-2 items-center">
                       <span className="font-semibold">{g.time_class || g.time_control || 'oyun'}</span>
                       <span className="text-slate-500">vs {g.white?.username || '?'} - {g.black?.username || '?'}</span>

@@ -353,8 +353,8 @@
 
 @media (min-width: 640px) {
   .modal-overlay {
-    align-items: flex-start;
-    padding: 5rem;
+    align-items: center;
+    padding: 1rem;
   }
 
   .modal-panel {

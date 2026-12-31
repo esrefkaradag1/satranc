@@ -14,6 +14,8 @@ import {
   Zap,
 } from 'lucide-react';
 import ChessDuelloClanLeaderboard from '../chessduello/ChessDuelloClanLeaderboard';
+import ChessDuelloRosterModal from '../chessduello/ChessDuelloRosterModal';
+import { useActiveClubId } from '../../hooks/useActiveClubId';
 import type { HomeworkPuzzleAttempt, Student } from '../../types';
 import type { LeaderboardEntry, LeaderboardPeriod, LeaderboardPointSettings, LeaderboardRankMode } from '../../lib/leaderboardUtils';
 import {
@@ -31,6 +33,7 @@ import {
   buildClubLeaderboard,
   buildCachedClubLeaderboardPreview,
   buildClubLeaderboardFromPeriodStats,
+  fillClubMissingGameResults,
   harvestClubLeaderboardDaily,
 } from '../../services/leaderboardService';
 import { scheduleDailyLeaderboardRefresh } from '../../lib/scheduleHourlyRefresh';
@@ -193,6 +196,8 @@ export const ClubLeaderboard: React.FC<Props> = ({
   pointSettings: pointSettingsProp,
 }) => {
   const { auth, clubs } = useApp();
+  const activeClubId = useActiveClubId();
+  const [duelloMemberId, setDuelloMemberId] = useState<string | null>(null);
   const [period, setPeriod] = useState<LeaderboardPeriod>('week');
   const [rankMode, setRankMode] = useState<LeaderboardRankMode>('activity');
   const [showClanBoard, setShowClanBoard] = useState(false);
@@ -234,8 +239,16 @@ export const ClubLeaderboard: React.FC<Props> = ({
       const club = clubs.find((c) => normalizeClubKey(c.name) === normalizeClubKey(office));
       if (club) return club.id;
     }
-    return null;
-  }, [auth, anchorStudent, clubs]);
+    return activeClubId;
+  }, [auth, anchorStudent, clubs, activeClubId]);
+
+  const duelloRoster = useMemo(
+    () => allStudents
+      .filter((s) => s.chessDuelloMemberId?.trim())
+      .map((s) => ({ memberId: s.chessDuelloMemberId!.trim(), name: s.name, sub: s.group || undefined }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'tr')),
+    [allStudents],
+  );
 
   const pointSettings = useMemo(
     () => pointSettingsProp ?? resolveClubLeaderboardPointSettings(resolvedClubId, clubs),
@@ -458,14 +471,10 @@ export const ClubLeaderboard: React.FC<Props> = ({
     const allowScan = canRefreshRef.current || mode !== 'activity';
 
     if (mode === 'activity' && allowScan) {
-      void harvestClubLeaderboardDaily(
-        currentPeers,
-        homeworkAttemptsRef.current,
-        currentPeriod,
-        {
+      const refreshOpts = {
           shouldAbort: () => harvestAbortRef.current || isStale(),
           clubId: resolvedClubIdRef.current ?? undefined,
-          onStudent: (row) => {
+          onStudent: (row: LeaderboardEntry) => {
             if (harvestAbortRef.current || isStale()) return;
             const kept = keepBestEntries([row], key);
             lastUpdatedAtRef.current = Date.now();
@@ -481,8 +490,16 @@ export const ClubLeaderboard: React.FC<Props> = ({
               peerCount: currentPeers.length,
             });
           },
-        },
-      );
+      };
+      // Önce toplamı tutup G/B/M'si eksik kalanlar tamamlanır, sonra günlük tarama yapılır.
+      void fillClubMissingGameResults(currentPeers, homeworkAttemptsRef.current, currentPeriod, refreshOpts)
+        .catch(() => undefined)
+        .then(() => harvestClubLeaderboardDaily(
+          currentPeers,
+          homeworkAttemptsRef.current,
+          currentPeriod,
+          refreshOpts,
+        ));
     }
 
     // Öğrenci/veli taramaz; antrenörde güncel snapshot varken Lichess tarama günde bir harvest'ta.
@@ -715,7 +732,19 @@ export const ClubLeaderboard: React.FC<Props> = ({
               clubId={resolvedClubId || undefined}
               highlightMemberId={anchorStudent?.chessDuelloMemberId}
               highlightUsername={anchorStudent?.chessDuelloUsername}
+              students={canRefreshLeaderboard ? allStudents : undefined}
+              onSelect={canRefreshLeaderboard ? setDuelloMemberId : undefined}
             />
+            {duelloMemberId ? (
+              <ChessDuelloRosterModal
+                items={duelloRoster.some((i) => i.memberId === duelloMemberId)
+                  ? duelloRoster
+                  : [{ memberId: duelloMemberId, name: 'ChessDuello üyesi' }, ...duelloRoster]}
+                initialMemberId={duelloMemberId}
+                clubId={resolvedClubId || undefined}
+                onClose={() => setDuelloMemberId(null)}
+              />
+            ) : null}
           </div>
         ) : null}
       </div>

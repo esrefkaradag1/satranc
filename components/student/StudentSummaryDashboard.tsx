@@ -1,4 +1,5 @@
 import React from 'react';
+import { ImageWithFallback } from '../ui/ImageWithFallback';
 import {
   Bell, Calendar, CalendarCheck, CalendarDays, CheckSquare, ChevronRight,
   ExternalLink, GraduationCap, Image as ImageIcon, BookOpen, ShieldCheck, Trophy,
@@ -314,11 +315,7 @@ export const StudentSummaryDashboard: React.FC<Props> = ({
             </div>
             <div className="shrink-0 order-1 sm:order-2">
               <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl premium-gradient flex items-center justify-center text-white text-2xl font-bold shadow-xl shadow-indigo-900/40 overflow-hidden ring-2 ring-white/15">
-                {student.photoUrl ? (
-                  <img src={student.photoUrl} alt={student.name} className="w-full h-full object-cover" />
-                ) : (
-                  studentInitials(student.name)
-                )}
+                <ImageWithFallback src={student.photoUrl} alt={student.name} className="w-full h-full object-cover" fallback={<>{studentInitials(student.name)}</>} />
               </div>
             </div>
           </div>

@@ -8,6 +8,15 @@ export function formatPersonName(name: string | null | undefined): string {
   return trimmed.toLocaleUpperCase('tr-TR');
 }
 
+/** Listelerde kişi adı: her sözcüğün ilk harfi büyük (kayıt nasıl girilmiş olursa olsun). */
+export function displayPersonName(name: string | null | undefined): string {
+  return (name ?? '')
+    .trim()
+    .split(/\s+/)
+    .map((w) => w.charAt(0).toLocaleUpperCase('tr-TR') + w.slice(1).toLocaleLowerCase('tr-TR'))
+    .join(' ');
+}
+
 const STUDENT_NAME_KEYS = ['name', 'parentName', 'fatherName', 'motherName'] as const;
 
 export function normalizeStudentPersonNames<T extends Partial<Student>>(student: T): T {

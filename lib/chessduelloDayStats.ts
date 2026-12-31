@@ -1,4 +1,4 @@
-import { chessduelloAnalytics } from './chessduelloClient';
+import { cachedDuelloAnalytics } from './chessduelloMemberCache';
 import type { PlatformDayStats } from './homeworkPlatformUtils';
 
 /** Bir günün ChessDuello bulmaca sayıları (Coach API analytics.trend). */
@@ -9,19 +9,21 @@ export type ChessDuelloPuzzlesByStudent = Record<string, Record<string, ChessDue
 
 /** Coach API analytics sınırı 10/dk: ardışık çağrılar arasında bu kadar bekle. */
 export const CHESSDUELLO_ANALYTICS_GAP_MS = 6500;
+/** Beklemeden gönderilen ilk istek sayısı (kota 10/dk; pay bırakılır). */
+export const CHESSDUELLO_BURST = 6;
+export const CHESSDUELLO_REFRESH_MS = 10 * 60_000;
 
 /**
- * Üyenin son `days` gündeki günlük bulmaca denemeleri (ChessDuello eğitim + maç).
+ * Üyenin son 30 gündeki günlük bulmaca denemeleri (ChessDuello eğitim + maç).
  * `trend[].attempts` = cevaplanan, `correct` = doğru.
  */
 export async function fetchChessDuelloDayPuzzles(
   memberId: string,
   clubId?: string,
-  days = 14,
 ): Promise<Record<string, ChessDuelloDayPuzzles>> {
-  const res = await chessduelloAnalytics(memberId, clubId, days);
+  const analytics = await cachedDuelloAnalytics(memberId, clubId);
   const out: Record<string, ChessDuelloDayPuzzles> = {};
-  for (const row of res.data?.trend ?? []) {
+  for (const row of analytics?.trend ?? []) {
     const iso = String(row.day ?? '').slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) continue;
     const attempts = Math.max(0, Number(row.attempts) || 0);

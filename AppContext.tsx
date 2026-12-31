@@ -18,7 +18,7 @@ import {
   filterOrgRecordsForAdminClub,
   pickPrimaryCoachRecord,
 } from './lib/orgScope';
-import { Student, StudentLessonLogEntry, Transaction, Lesson, Puzzle, HomeworkAssignment, HomeworkPuzzleAttempt, HomeworkSubmission, InventoryItem, GalleryItem, ActivityLog, AttendanceRecord, AuthUser, ScheduleEntry, ScheduleEntryStatus, Coach, Club, PerformanceAnalysis, CoachAiReport, Tournament, StudentDailyTarget, DisciplineBranch, LessonPackage, TrainingGroup, AppRole } from './types';
+import { Student, StudentLessonLogEntry, Transaction, Lesson, Puzzle, HomeworkAssignment, HomeworkAttachment, HomeworkPuzzleAttempt, HomeworkSubmission, InventoryItem, GalleryItem, ActivityLog, AttendanceRecord, AuthUser, ScheduleEntry, ScheduleEntryStatus, Coach, Club, PerformanceAnalysis, CoachAiReport, Tournament, StudentDailyTarget, DisciplineBranch, LessonPackage, TrainingGroup, AppRole } from './types';
 import { MOCK_STUDENTS } from './constants';
 import { canWriteSupabase, getServiceSupabase, hasSessionToken, isSupabaseBackend, readSessionScope, readSessionToken, SESSION_TOKEN_KEY, supabase } from './services/supabase';
 import { visibleForClubScope } from './lib/clubOwnership';
@@ -159,7 +159,8 @@ interface AppContextType {
   lichessPuzzlesLoaded: boolean;
 
   homeworks: HomeworkAssignment[];
-  addHomework: (hw: Omit<HomeworkAssignment, 'id'>) => void;
+  /** false: sunucuya yazılamadı (liste geri alınır, uyarı gösterilir) */
+  addHomework: (hw: Omit<HomeworkAssignment, 'id'>) => Promise<boolean>;
   updateHomework: (id: string, hw: Partial<HomeworkAssignment>) => void;
   deleteHomework: (id: string) => void;
 
@@ -167,7 +168,7 @@ interface AppContextType {
   addHomeworkAttempt: (attempt: Omit<HomeworkPuzzleAttempt, 'id' | 'timestamp'>) => void;
   resetHomeworkAttemptsForStudent: (studentId: string, homeworkId?: string) => void;
   homeworkSubmissions: HomeworkSubmission[];
-  addHomeworkSubmission: (submission: Omit<HomeworkSubmission, 'id' | 'submittedAt'>) => void;
+  addHomeworkSubmission: (submission: Omit<HomeworkSubmission, 'id' | 'submittedAt'>) => Promise<boolean>;
   removeHomeworkSubmission: (studentId: string, homeworkId: string) => void;
 
   inventory: InventoryItem[];
@@ -1014,9 +1015,11 @@ const HOMEWORK_META_KEY = '__hwMeta';
 
 function attachHomeworkMetaToTargets(
   targets: Record<string, StudentDailyTarget> | undefined,
-  meta: { startDate?: string; endDate?: string; createdAt?: string },
+  meta: Pick<HomeworkAssignment, 'startDate' | 'endDate' | 'createdAt' | 'description' | 'attachments'>,
 ): Record<string, StudentDailyTarget> | undefined {
-  const clean: Record<string, string> = {};
+  const clean: Record<string, unknown> = {};
+  if (meta.description?.trim()) clean.description = meta.description.trim();
+  if (meta.attachments?.length) clean.attachments = meta.attachments;
   if (meta.startDate?.trim()) clean.startDate = meta.startDate.trim().slice(0, 10);
   if (meta.endDate?.trim()) clean.endDate = meta.endDate.trim().slice(0, 10);
   if (meta.createdAt?.trim()) clean.createdAt = meta.createdAt.trim();
@@ -1032,6 +1035,8 @@ function detachHomeworkMetaFromTargets(raw: unknown): {
   startDate?: string;
   endDate?: string;
   createdAt?: string;
+  description?: string;
+  attachments?: HomeworkAttachment[];
 } {
   if (!raw || typeof raw !== 'object') return {};
   const obj = raw as Record<string, unknown>;
@@ -1041,12 +1046,14 @@ function detachHomeworkMetaFromTargets(raw: unknown): {
     if (k === HOMEWORK_META_KEY) continue;
     if (v && typeof v === 'object') rest[k] = v as StudentDailyTarget;
   }
-  const meta = metaRaw && typeof metaRaw === 'object' ? (metaRaw as Record<string, string>) : {};
+  const meta = metaRaw && typeof metaRaw === 'object' ? (metaRaw as Record<string, unknown>) : {};
   return {
     studentDailyTargets: Object.keys(rest).length > 0 ? rest : undefined,
     startDate: meta.startDate ? String(meta.startDate).slice(0, 10) : undefined,
     endDate: meta.endDate ? String(meta.endDate).slice(0, 10) : undefined,
     createdAt: meta.createdAt ? String(meta.createdAt) : undefined,
+    description: meta.description ? String(meta.description) : undefined,
+    attachments: Array.isArray(meta.attachments) ? (meta.attachments as HomeworkAttachment[]) : undefined,
   };
 }
 
@@ -1061,7 +1068,8 @@ function homeworkToDb(h: Record<string, unknown>): Record<string, unknown> {
   if ((h as any).dailyPuzzleTarget != null) out.daily_puzzle_target = (h as any).dailyPuzzleTarget;
   if ((h as any).minPuzzleAccuracyPct != null) out.min_puzzle_accuracy_pct = (h as any).minPuzzleAccuracyPct;
   const hasScheduleMeta =
-    (h as any).startDate != null || (h as any).endDate != null || (h as any).createdAt != null;
+    (h as any).startDate != null || (h as any).endDate != null || (h as any).createdAt != null
+    || (h as any).attachments != null;
   if ((h as any).studentDailyTargets != null || hasScheduleMeta) {
     out.student_daily_targets = attachHomeworkMetaToTargets(
       (h as any).studentDailyTargets as Record<string, StudentDailyTarget> | undefined,
@@ -1069,6 +1077,8 @@ function homeworkToDb(h: Record<string, unknown>): Record<string, unknown> {
         startDate: (h as any).startDate as string | undefined,
         endDate: (h as any).endDate as string | undefined,
         createdAt: (h as any).createdAt as string | undefined,
+        description: (h as any).description as string | undefined,
+        attachments: (h as any).attachments as HomeworkAttachment[] | undefined,
       },
     );
   }
@@ -1099,6 +1109,8 @@ function dbToHomework(row: Record<string, unknown>): HomeworkAssignment {
     dailyPuzzleTarget: dailyPuzzleTargetRaw != null ? Number(dailyPuzzleTargetRaw) : undefined,
     minPuzzleAccuracyPct: minPuzzleAccuracyPctRaw != null ? Number(minPuzzleAccuracyPctRaw) : undefined,
     studentDailyTargets: peeled.studentDailyTargets,
+    description: peeled.description,
+    attachments: peeled.attachments,
     startDate: startDateRaw != null && String(startDateRaw).trim() ? String(startDateRaw).slice(0, 10) : undefined,
     endDate: endDateRaw != null && String(endDateRaw).trim() ? String(endDateRaw).slice(0, 10) : undefined,
     createdAt: createdAtRaw != null && String(createdAtRaw).trim() ? String(createdAtRaw) : undefined,
@@ -1506,6 +1518,7 @@ function submissionToDb(r: Record<string, unknown>): Record<string, unknown> {
     student_id: (r as any).studentId,
     homework_id: (r as any).homeworkId,
     submitted_at: (r as any).submittedAt,
+    ...((r as any).files?.length ? { files: (r as any).files } : {}),
   };
 }
 function dbToSubmission(row: Record<string, unknown>): HomeworkSubmission {
@@ -1514,6 +1527,7 @@ function dbToSubmission(row: Record<string, unknown>): HomeworkSubmission {
     studentId: String((row as any).student_id ?? (row as any).studentId ?? ''),
     homeworkId: String((row as any).homework_id ?? (row as any).homeworkId ?? ''),
     submittedAt: String((row as any).submitted_at ?? (row as any).submittedAt ?? ''),
+    files: Array.isArray((row as any).files) ? ((row as any).files as HomeworkAttachment[]) : undefined,
   };
 }
 
@@ -2757,6 +2771,96 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [useSupabase]);
 
+  /**
+   * Birden fazla antrenör aynı anda çalışırken yoklamalar ve yeni öğrenciler sayfa yenilenmeden
+   * görünsün: sekme açıkken son 7 günün yoklaması birkaç saniyede bir, öğrenci listesi ve kulüp
+   * ayarları daha seyrek yoklanır. Yalnızca değişiklik varsa ekran güncellenir.
+   */
+  const attendanceWriteRef = useRef(0);
+  const attendancePendingRef = useRef(0);
+  const studentsRef = useRef(students);
+  studentsRef.current = students;
+  const liveSyncRole = auth?.role === 'admin' || auth?.role === 'club' || auth?.role === 'coach';
+  useEffect(() => {
+    if (!useSupabase || !initialDataLoaded || !liveSyncRole) return;
+    let stopped = false;
+    let busy = false;
+    let lastSlowAt = 0;
+    let studentIds: string | null = null;
+    let clubsJson: string | null = null;
+
+    const syncAttendance = async (sb: NonNullable<ReturnType<typeof getServiceSupabase>>) => {
+      if (attendancePendingRef.current > 0) return;
+      const since = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+      const writeMark = attendanceWriteRef.current;
+      const { data, error } = await sb.from('attendance_records').select('*').gte('date', since);
+      // İstek sürerken bu ekranda yoklama yazıldıysa gelen veri eskidir; sonraki turda alınır.
+      if (stopped || error || !data || attendanceWriteRef.current !== writeMark) return;
+      const rows = (data as Record<string, unknown>[]).map(dbToAttendanceRecord);
+      const signature = (list: AttendanceRecord[]) =>
+        list
+          .map((r) => [r.id, r.studentId, String(r.date ?? '').slice(0, 10), r.status, r.lessonId, r.sessionTime, r.groupName, r.lessonSummary].map((v) => v ?? '').join('|'))
+          .sort()
+          .join('\n');
+      setAttendanceRecords((prev) => {
+        if (attendanceWriteRef.current !== writeMark) return prev;
+        const recent = prev.filter((r) => String(r.date ?? '').slice(0, 10) >= since);
+        if (signature(recent) === signature(rows)) return prev;
+        return [...rows, ...prev.filter((r) => String(r.date ?? '').slice(0, 10) < since)];
+      });
+    };
+
+    const syncStudentsAndClubs = async (sb: NonNullable<ReturnType<typeof getServiceSupabase>>) => {
+      const [idRes, clubRes] = await Promise.all([
+        sb.from('students').select('id'),
+        sb.from('clubs').select(clubSelectColumns()),
+      ]);
+      if (stopped) return;
+      if (!idRes.error && idRes.data) {
+        const join = (ids: string[]) => ids.sort().join(',');
+        const next = join((idRes.data as { id: unknown }[]).map((r) => String(r.id)));
+        const known = studentIds ?? join(studentsRef.current.map((s) => String(s.id)));
+        studentIds = next;
+        if (next !== known) await refreshStudentsFromSupabase();
+      }
+      if (!stopped && !clubRes.error && clubRes.data) {
+        const rows = clubRes.data as unknown as Record<string, unknown>[];
+        const json = JSON.stringify([...rows].sort((a, b) => String(a.id).localeCompare(String(b.id))));
+        if (clubsJson !== null && clubsJson !== json) setClubs(rows.map(dbToClub));
+        clubsJson = json;
+      }
+    };
+
+    const tick = async () => {
+      if (busy || document.hidden) return;
+      const sb = getServiceSupabase();
+      if (!sb) return;
+      busy = true;
+      try {
+        await syncAttendance(sb);
+        if (!stopped && Date.now() - lastSlowAt > 25_000) {
+          lastSlowAt = Date.now();
+          await syncStudentsAndClubs(sb);
+        }
+      } catch (e) {
+        console.warn('[App] canlı eşitleme atlandı', e);
+      } finally {
+        busy = false;
+      }
+    };
+    void tick();
+    const timer = window.setInterval(() => { void tick(); }, 6_000);
+    const onVisible = () => { void tick(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [useSupabase, initialDataLoaded, liveSyncRole, refreshStudentsFromSupabase]);
+
   useEffect(() => {
     if (hydrated.current && !useSupabase) localStorage.setItem('netchess_students', JSON.stringify(students));
   }, [students, useSupabase]);
@@ -3549,18 +3653,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const removeAttendanceRecord = useCallback(async (id: string) => {
+    attendanceWriteRef.current += 1;
     setAttendanceRecords(prev => prev.filter(r => r.id !== id));
     const sb = getServiceSupabase();
     if (sb) try {
       const { error } = await sb.from('attendance_records').delete().eq('id', id);
       if (error) console.error('Supabase attendance_records delete error:', error);
     } catch (err) { console.error('Supabase attendance_records delete throw:', err); }
+    finally { attendanceWriteRef.current += 1; }
   }, []);
 
   const addAttendanceRecord = useCallback(async (record: Omit<AttendanceRecord, 'id'>) => {
     const id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : genId();
     const newRecord = { ...record, id } as AttendanceRecord;
     const day = String(record.date ?? '').slice(0, 10);
+    attendanceWriteRef.current += 1;
+    attendancePendingRef.current += 1;
     setAttendanceRecords(prev => {
       const matchingRecords = prev.filter((r) => {
         if (r.studentId !== record.studentId) return false;
@@ -3575,9 +3683,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       next[nextIdx] = { ...next[nextIdx], ...record };
       return next;
     });
-    const sb = getServiceSupabase();
-    if (!sb) return !isSupabaseBackend();
     try {
+      const sb = getServiceSupabase();
+      if (!sb) return !isSupabaseBackend();
       const variants = attendanceRecordPayloadVariants(newRecord as unknown as Record<string, unknown>);
       const { data: existingRows, error: qErr } = await sb
         .from('attendance_records')
@@ -3612,6 +3720,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     } catch (err) { console.error('Supabase attendance_records throw error:', err); }
+    finally {
+      attendanceWriteRef.current += 1;
+      attendancePendingRef.current -= 1;
+    }
     return false;
   }, []);
 
@@ -3866,11 +3978,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       const payload = homeworkToDb(newHw as unknown as Record<string, unknown>);
       const { error } = await sb.from('homeworks').insert(payload);
-      if (error) console.error('Supabase homeworks insert error:', error);
+      if (!error) return true;
+      console.error('Supabase homeworks insert error:', error);
     } catch (err) {
       console.error('Supabase homeworks throw error:', err);
     }
-  }, [addActivityLog, students]);
+    if (!isSupabaseBackend()) return true;
+    setHomeworks((prev) => prev.filter((h) => h.id !== id));
+    showToast('Ödev sunucuya kaydedilemedi. Lütfen yeniden deneyin.', 'error');
+    return false;
+  }, [addActivityLog, students, showToast]);
 
   const updateHomework = useCallback(async (id: string, fields: Partial<HomeworkAssignment>) => {
     let merged: HomeworkAssignment | null = null;
@@ -3885,6 +4002,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fields.startDate !== undefined
         || fields.endDate !== undefined
         || fields.createdAt !== undefined
+        || fields.attachments !== undefined
+        || fields.description !== undefined
         || fields.studentDailyTargets !== undefined;
       const payload = homeworkToDb(
         (scheduleTouched && merged
@@ -3997,11 +4116,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const retry = await sb.from('homework_submissions').insert(camelPayload);
           error = retry.error;
         }
-        if (error) console.error('Supabase homework_submissions insert error:', error);
+        if (!error) return true;
+        console.error('Supabase homework_submissions insert error:', error);
       } catch (err) {
         console.error('Supabase homework_submissions throw error:', err);
       }
+      if (isSupabaseBackend()) {
+        setHomeworkSubmissions((prev) => prev.filter((s) => s.id !== record.id));
+        return false;
+      }
     }
+    return true;
   }, []);
 
   const resetHomeworkAttemptsForStudent = useCallback(async (studentId: string, homeworkId?: string) => {

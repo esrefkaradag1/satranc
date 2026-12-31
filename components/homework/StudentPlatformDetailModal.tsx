@@ -52,16 +52,22 @@ export const StudentPlatformDetailModal: React.FC<Props> = ({
   );
   const gameTarget = Math.max(0, stat.dailyGameTarget ?? homework.dailyGameTarget ?? 0);
   const puzzleTarget = Math.max(0, stat.dailyPuzzleTarget ?? homework.dailyPuzzleTarget ?? 0);
-  const puzzleCorrect = Math.max(
+  // ChessDuello payı ayrı tutulur: canlı Lichess/Chess.com detayı onu içermez ve
+  // keşfedilen sayılar kaydedilirken Chess.com hanesine yazılmamalı.
+  const duelloPassed = platformStats?.chessDuelloPuzzlePassed ?? 0;
+  const duelloFailed = platformStats?.chessDuelloPuzzleFailed ?? 0;
+  const platformCorrect = Math.max(
     goalActivity?.puzzleCorrect ?? 0,
-    platformStats?.puzzlePassed ?? 0,
-    stat.correct ?? 0,
+    (platformStats?.puzzlePassed ?? 0) - duelloPassed,
+    (stat.correct ?? 0) - duelloPassed,
   );
-  const puzzleWrong = Math.max(
+  const platformWrong = Math.max(
     goalActivity?.puzzleWrong ?? 0,
-    platformStats?.puzzleFailed ?? 0,
-    stat.wrong ?? 0,
+    (platformStats?.puzzleFailed ?? 0) - duelloFailed,
+    (stat.wrong ?? 0) - duelloFailed,
   );
+  const puzzleCorrect = platformCorrect + duelloPassed;
+  const puzzleWrong = platformWrong + duelloFailed;
   const dateLabel = new Date(`${viewDate}T12:00:00`).toLocaleDateString('tr-TR', {
     weekday: 'long',
     day: '2-digit',
@@ -77,10 +83,10 @@ export const StudentPlatformDetailModal: React.FC<Props> = ({
   // Canlı detay → üst liste / DB (Chess.com son-25 penceresi düşmeden önce kilitle).
   useEffect(() => {
     if (!onDiscoveredStats || !goalActivity) return;
-    const puzzleSolved = puzzleCorrect + puzzleWrong;
+    const puzzleSolved = platformCorrect + platformWrong;
     if (puzzleSolved <= 0 && games <= 0 && platformTimeSec <= 0) return;
 
-    const prevSolved = platformStats?.puzzleSolved ?? 0;
+    const prevSolved = Math.max(0, (platformStats?.puzzleSolved ?? 0) - duelloPassed - duelloFailed);
     const prevGames = platformStats?.games ?? 0;
     const prevTime = platformStats?.activityTimeSeconds ?? 0;
     // Yalnızca iyileşme varsa yaz — gereksiz patch döngüsünü kes.
@@ -97,12 +103,12 @@ export const StudentPlatformDetailModal: React.FC<Props> = ({
     const lichessPuzzles = platformStats?.lichessPuzzles ?? (lichessPuzzlePassed + lichessPuzzleFailed);
     const chessComPuzzlePassed = Math.max(
       0,
-      puzzleCorrect - lichessPuzzlePassed,
+      platformCorrect - lichessPuzzlePassed,
       platformStats?.chessComPuzzlePassed ?? 0,
     );
     const chessComPuzzleFailed = Math.max(
       0,
-      puzzleWrong - lichessPuzzleFailed,
+      platformWrong - lichessPuzzleFailed,
       platformStats?.chessComPuzzleFailed ?? 0,
     );
     const chessComPuzzles = Math.max(
@@ -113,8 +119,8 @@ export const StudentPlatformDetailModal: React.FC<Props> = ({
     onDiscoveredStats({
       games: Math.max(games, prevGames),
       puzzleSolved: Math.max(puzzleSolved, prevSolved),
-      puzzlePassed: puzzleCorrect,
-      puzzleFailed: puzzleWrong,
+      puzzlePassed: platformCorrect,
+      puzzleFailed: platformWrong,
       lichessGames: platformStats?.lichessGames ?? 0,
       lichessPuzzles,
       lichessPuzzlePassed,
@@ -128,8 +134,10 @@ export const StudentPlatformDetailModal: React.FC<Props> = ({
   }, [
     goalActivity,
     games,
-    puzzleCorrect,
-    puzzleWrong,
+    platformCorrect,
+    platformWrong,
+    duelloPassed,
+    duelloFailed,
     platformTimeSec,
     platformStats,
     onDiscoveredStats,

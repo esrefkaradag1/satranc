@@ -5,6 +5,7 @@ import { ClubLeaderboard } from './ClubLeaderboard';
 import { LeaderboardPointSettingsPanel } from './LeaderboardPointSettingsPanel';
 import { HomeworkTargetSelector } from '../homework/HomeworkTargetSelector';
 import { EMPTY_TARGET, filterStudentsByTarget, type TargetFilter } from '../../lib/homeworkPanelUtils';
+import { useActiveClubId } from '../../hooks/useActiveClubId';
 import { normalizeClubKey } from '../../lib/clubScope';
 import { resolveClubLeaderboardPointSettings } from '../../lib/leaderboardPointSettings';
 
@@ -55,15 +56,17 @@ const LeaderboardPage: React.FC = () => {
     return null;
   }, [students, targetFilter, trainingGroups]);
 
+  const ownClubId = useActiveClubId();
   const resolvedClubId = useMemo(() => {
-    if (auth?.role === 'club' && auth.clubId) return auth.clubId;
+    // Antrenör de kendi kulübünün puan ayarlarını görür (filtre seçmese bile).
+    if ((auth?.role === 'club' || auth?.role === 'coach') && ownClubId) return ownClubId;
     const office = anchorStudent?.branchOffice?.trim() || targetFilter.branchOffice?.trim() || activeClubBranch?.trim();
     if (office) {
       const club = clubs.find((c) => normalizeClubKey(c.name) === normalizeClubKey(office));
       if (club) return club.id;
     }
-    return null;
-  }, [auth, anchorStudent, targetFilter.branchOffice, activeClubBranch, clubs]);
+    return ownClubId;
+  }, [auth, anchorStudent, targetFilter.branchOffice, activeClubBranch, clubs, ownClubId]);
 
   const resolvedClub = useMemo(
     () => (resolvedClubId ? clubs.find((c) => c.id === resolvedClubId) ?? null : null),

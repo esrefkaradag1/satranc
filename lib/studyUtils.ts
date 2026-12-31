@@ -1,8 +1,10 @@
 import { Chess, type Square } from 'chess.js';
-import type { Study, StudyChapter, StudentPlaysColor } from './studyTypes';
+import type { Study, StudyChapter, StudentPlaysColor, StudyEvalBarMode } from './studyTypes';
 import { formatMoveGlyphs, parseMoveGlyphs } from './studyAnnotations';
 import { defaultChapterPgnTags, formatPgnTagLines } from './studyPgnTags';
 import { applyPuzzleMove } from './puzzlePlayUtils';
+
+export const PIECE_NAME_TR: Record<string, string> = { p: 'Piyon', n: 'At', b: 'Fil', r: 'Kale', q: 'Vezir', k: 'Şah' };
 
 export const DEFAULT_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 export const STUDY_EDITOR_SELECTION_KEY = 'netchess_study_editor_selection';
@@ -221,6 +223,9 @@ export function migrateChapter(ch: Partial<StudyChapter>): StudyChapter {
       : ch.interactiveType === 'vsComputer'
         ? 10
         : 5,
+    evalBarMode: ch.evalBarMode === 'always' || ch.evalBarMode === 'off' || ch.evalBarMode === 'afterGame'
+      ? ch.evalBarMode
+      : undefined,
     comment: ch.comment ?? '',
     pgnTags: Array.isArray(ch.pgnTags) ? ch.pgnTags : [],
     tags: ch.tags ?? [],
@@ -234,6 +239,15 @@ export function migrateChapter(ch: Partial<StudyChapter>): StudyChapter {
     arrows: Array.isArray(ch.arrows) ? ch.arrows : [],
     circles: ch.circles ?? {},
   };
+}
+
+/** Çalışmanın değerlendirme çubuğu ayarı; hiç seçilmemişse maç bitince gösterilir. */
+export function studyEvalBarMode(study: Pick<Study, 'chapters'> | null | undefined): StudyEvalBarMode {
+  return study?.chapters.find((c) => c.evalBarMode)?.evalBarMode ?? 'afterGame';
+}
+
+export function withStudyEvalBarMode(chapters: StudyChapter[], mode: StudyEvalBarMode): StudyChapter[] {
+  return chapters.map((c) => ({ ...c, evalBarMode: mode }));
 }
 
 export function migrateStudy(s: Partial<Study>): Study {

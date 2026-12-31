@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import { HomeworkFilesPanel } from './homework/HomeworkFilesPanel';
 import { Chessboard } from 'react-chessboard';
 import { CHESSBOARD_ANIMATION, CHESSBOARD_NO_NOTATION } from '../lib/chessBoardUi';
 import { ChessBoardFrame } from './chess/ChessBoardFrame';
@@ -8,6 +9,7 @@ import {
   Plus, Award, BookOpen, Calendar, Users, Grid, Filter, ChevronDown,
   AlertCircle, Eye, Play, Trash2, X, User, Sparkles, Loader2, RefreshCw, LayoutGrid,
   Search, CheckCircle2, CircleDashed,
+  FileText,
 } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { canShowStudentCounts } from '../lib/studentCountVisibility';
@@ -45,10 +47,14 @@ import {
 } from '../lib/homeworkPlatformUtils';
 import {
   CHESSDUELLO_ANALYTICS_GAP_MS,
+  CHESSDUELLO_BURST,
+  CHESSDUELLO_REFRESH_MS,
   fetchChessDuelloDayPuzzles,
   overlayChessDuelloPuzzles,
   type ChessDuelloPuzzlesByStudent,
 } from '../lib/chessduelloDayStats';
+import { hasCachedDuelloAnalytics } from '../lib/chessduelloMemberCache';
+import { useActiveClubId } from '../hooks/useActiveClubId';
 import { fetchStudentsPlatformWeekStats } from '../services/platformWeekStatsService';
 import {
   loadPlatformDayStatsFromDb,
@@ -179,6 +185,7 @@ const Homework: React.FC = () => {
   /** ChessDuello günlük bulmaca sayıları (öğrenci → gün); Lichess/Chess.com üstüne görünümde eklenir. */
   const [duelloPuzzlesByStudent, setDuelloPuzzlesByStudent] = useState<ChessDuelloPuzzlesByStudent>({});
   const duelloFetchedAtRef = useRef<Record<string, number>>({});
+  const activeClubId = useActiveClubId();
   const platformStatsView = useMemo(
     () => overlayChessDuelloPuzzles(studentPlatformWeekStats, duelloPuzzlesByStudent),
     [studentPlatformWeekStats, duelloPuzzlesByStudent],
@@ -1195,36 +1202,48 @@ const Homework: React.FC = () => {
     return platformStatsView[studentId]?.[iso];
   }, [platformStatsView]);
 
-  // ChessDuello bulmacaları: üyesi bağlı öğrenciler için günlük deneme/doğru (Coach API 10/dk sınırı → sıralı).
-  const duelloStudentsKey = programStudents
-    .filter((s) => s.chessDuelloMemberId?.trim())
-    .map((s) => s.id)
-    .join(',');
+  // ChessDuello bulmacaları: Coach API analizi dakikada 10 istekle sınırlı. İlk grup hemen, gerisi
+  // aralıklı çekilir. Liste yenilense de gelen veri atılmaz; yalnızca ekrandan çıkınca durur.
+  const duelloTargetsRef = useRef<Student[]>([]);
+  duelloTargetsRef.current = useMemo(() => {
+    const byId = new Map<string, Student>();
+    for (const s of [...programStudents, ...programAssigneesForStats]) {
+      if (s.chessDuelloMemberId?.trim()) byId.set(s.id, s);
+    }
+    return [...byId.values()];
+  }, [programStudents, programAssigneesForStats]);
+  const duelloStudentsKey = duelloTargetsRef.current.map((s) => `${s.id}:${s.chessDuelloMemberId}`).join(',');
+  const duelloRunRef = useRef(0);
   useEffect(() => {
-    if (panelTab !== 'program' || !duelloStudentsKey) return;
-    const ids = new Set(duelloStudentsKey.split(','));
-    const targets = programStudents.filter((s) => ids.has(s.id));
-    let cancelled = false;
-    void (async () => {
-      let first = true;
-      for (const student of targets) {
-        if (cancelled) return;
-        const fetchedAt = duelloFetchedAtRef.current[student.id] ?? 0;
-        if (Date.now() - fetchedAt < 5 * 60_000) continue;
-        if (!first) await new Promise((r) => window.setTimeout(r, CHESSDUELLO_ANALYTICS_GAP_MS));
-        first = false;
-        if (cancelled) return;
+    if (panelTab !== 'program' || !duelloStudentsKey) return undefined;
+    const run = ++duelloRunRef.current;
+    const stopped = () => duelloRunRef.current !== run;
+    const pull = async () => {
+      let sent = 0;
+      for (const student of duelloTargetsRef.current) {
+        if (stopped()) return;
+        const memberId = student.chessDuelloMemberId!.trim();
+        if (Date.now() - (duelloFetchedAtRef.current[student.id] ?? 0) < CHESSDUELLO_REFRESH_MS * 0.8) continue;
+        if (!hasCachedDuelloAnalytics(memberId)) {
+          if (sent >= CHESSDUELLO_BURST) {
+            await new Promise((r) => window.setTimeout(r, CHESSDUELLO_ANALYTICS_GAP_MS));
+            if (stopped()) return;
+          }
+          sent += 1;
+        }
         try {
-          const byDay = await fetchChessDuelloDayPuzzles(student.chessDuelloMemberId!.trim(), student.clubId, 14);
+          const byDay = await fetchChessDuelloDayPuzzles(memberId, student.clubId?.trim() || activeClubId || undefined);
           duelloFetchedAtRef.current[student.id] = Date.now();
-          if (!cancelled) setDuelloPuzzlesByStudent((prev) => ({ ...prev, [student.id]: byDay }));
-        } catch {
-          duelloFetchedAtRef.current[student.id] = Date.now() - 4 * 60_000; // 1 dk sonra tekrar dene
+          setDuelloPuzzlesByStudent((prev) => ({ ...prev, [student.id]: byDay }));
+        } catch (err) {
+          console.warn('[ChessDuello] günlük bulmaca sayısı alınamadı:', err instanceof Error ? err.message : err);
         }
       }
-    })();
-    return () => { cancelled = true; };
-  }, [panelTab, duelloStudentsKey, programStudents]);
+    };
+    void pull();
+    const timer = window.setInterval(() => { if (!document.hidden) void pull(); }, CHESSDUELLO_REFRESH_MS);
+    return () => { duelloRunRef.current += 1; window.clearInterval(timer); };
+  }, [panelTab, duelloStudentsKey, activeClubId]);
 
   const programDayCompletion = useMemo((): Record<number, DayCompletionStatus> => {
     if (!programHomework) return {};
@@ -2456,6 +2475,7 @@ const Homework: React.FC = () => {
             {([
               ['odev', 'Ödev Takibi', LayoutGrid],
               ['program', 'Günlük Program', Calendar],
+              ['dosya', 'PDF & Video', FileText],
               ['calisma', 'Çalışmalar', BookOpen],
               ['lider', 'Lider Tablosu', Award],
             ] as const).map(([key, label, Icon]) => (
@@ -2587,6 +2607,8 @@ const Homework: React.FC = () => {
               )}
             </>
           )}
+
+          {panelTab === 'dosya' && <HomeworkFilesPanel visibleStudents={targetStudents} />}
 
           {panelTab === 'calisma' && (
             <StudyControlSection

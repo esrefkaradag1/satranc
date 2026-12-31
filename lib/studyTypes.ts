@@ -13,6 +13,11 @@ export interface StudyChapter {
   moveHint?: string;
   /** 1 (kolay) → 10 (usta) */
   difficulty?: number;
+  /**
+   * Öğrenci tahtasının solundaki değerlendirme çubuğu. Çalışma ayarıdır; veritabanında ayrı
+   * sütun gerekmesin diye bölümlerin hepsine aynı değer yazılır (bkz. studyEvalBarMode).
+   */
+  evalBarMode?: StudyEvalBarMode;
   comment: string;
   /** Lichess uyumlu PGN başlıkları: [Event, "..."], [Date, "..."], … */
   pgnTags?: Array<[string, string]>;
@@ -80,6 +85,9 @@ export interface Study {
   /** Antrenör listesi klasörleri; yerel netchess_study_categories + StudyPage */
   categoryId?: string | null;
 }
+
+/** always: maç sürerken de; afterGame: bilgisayara karşı maçta oyun bitince; off: hiç */
+export type StudyEvalBarMode = 'always' | 'afterGame' | 'off';
 
 export type StudentPlaysColor = 'white' | 'black' | 'both' | 'none';
 

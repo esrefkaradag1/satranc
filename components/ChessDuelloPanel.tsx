@@ -16,11 +16,11 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../AppContext';
+import ChessDuelloRosterModal from './chessduello/ChessDuelloRosterModal';
 import { resolveAuthClubId } from '../lib/supabaseClubContext';
 import {
   ChessDuelloApiError,
   chessduelloAllMembers,
-  chessduelloAnalytics,
   chessduelloAttempt,
   chessduelloClearKey,
   chessduelloClan,
@@ -29,11 +29,9 @@ import {
   chessduelloSaveKey,
   chessduelloStatus,
   chessduelloTournaments,
-  chessduelloTraining,
   localizedTitle,
   matchChessDuelloMember,
   tournamentTitle,
-  type ChessDuelloAnalytics,
   type ChessDuelloAttempt,
   type ChessDuelloReport,
   type ChessDuelloClan,
@@ -41,7 +39,6 @@ import {
   type ChessDuelloResult,
   type ChessDuelloStatus,
   type ChessDuelloTournament,
-  type ChessDuelloTraining,
 } from '../lib/chessduelloClient';
 
 function pct(n: number | null | undefined): string {
@@ -210,9 +207,6 @@ const ChessDuelloPanel: React.FC = () => {
   const [apiKey, setApiKey] = useState('');
   const [tab, setTab] = useState<'members' | 'tournaments'>('members');
   const [selectedMember, setSelectedMember] = useState<ChessDuelloMember | null>(null);
-  const [training, setTraining] = useState<ChessDuelloTraining | null>(null);
-  const [analytics, setAnalytics] = useState<ChessDuelloAnalytics | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
   const [selectedTournament, setSelectedTournament] = useState<ChessDuelloTournament | null>(null);
   const [results, setResults] = useState<ChessDuelloResult[]>([]);
   const [selectedResult, setSelectedResult] = useState<ChessDuelloResult | null>(null);
@@ -290,25 +284,6 @@ const ChessDuelloPanel: React.FC = () => {
       showToast(err instanceof Error ? err.message : 'Anahtar silinemedi', 'error');
     } finally {
       setBusy(false);
-    }
-  };
-
-  const openMember = async (member: ChessDuelloMember) => {
-    setSelectedMember(member);
-    setDetailLoading(true);
-    setTraining(null);
-    setAnalytics(null);
-    try {
-      const [t, a] = await Promise.all([
-        chessduelloTraining(member.id, activeClubId || undefined),
-        chessduelloAnalytics(member.id, activeClubId || undefined, 30),
-      ]);
-      setTraining(t.data);
-      setAnalytics(a.data);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Üye detayı alınamadı', 'error');
-    } finally {
-      setDetailLoading(false);
     }
   };
 
@@ -537,7 +512,7 @@ const ChessDuelloPanel: React.FC = () => {
                       return (
                         <tr key={m.id} className="border-t border-white/[0.04] hover:bg-white/[0.03]">
                           <td className="px-3 py-2">
-                            <button type="button" onClick={() => void openMember(m)} className="text-left">
+                            <button type="button" onClick={() => setSelectedMember(m)} className="text-left">
                               <div className="font-bold text-white">{m.username}</div>
                               <div className="text-[10px] text-slate-500">{m.role}</div>
                             </button>
@@ -610,52 +585,15 @@ const ChessDuelloPanel: React.FC = () => {
       ) : null}
 
       {selectedMember ? (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3" onClick={() => setSelectedMember(null)}>
-          <div
-            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-slate-950 border border-white/10 p-5 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-lg font-black text-white">{selectedMember.username}</h3>
-                <p className="text-xs text-slate-400">ELO {selectedMember.eloRating}</p>
-              </div>
-              <button type="button" onClick={() => setSelectedMember(null)} className="text-slate-400 text-sm font-bold">
-                Kapat
-              </button>
-            </div>
-            {detailLoading ? (
-              <div className="flex items-center gap-2 text-slate-400 py-8">
-                <Loader2 className="w-5 h-5 animate-spin" /> Yükleniyor…
-              </div>
-            ) : (
-              <>
-                {training ? (
-                  <p className="text-sm text-slate-300">
-                    Müfredat {training.completedLessons}/{training.totalLessons} ({pct(training.completionPercent)}) · son antrenman {fmtDate(training.lastTrainedAt)}
-                  </p>
-                ) : null}
-                {analytics ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <Stat label="Deneme" value={String(analytics.attempts)} />
-                    <Stat label="İsabet" value={pct(analytics.accuracy)} />
-                    <Stat label="İlk deneme" value={pct(analytics.firstTryAccuracy)} />
-                    <Stat label="Maç" value={String(analytics.matchAttempts)} />
-                  </div>
-                ) : null}
-                {analytics?.weakThemes?.length ? (
-                  <div className="flex flex-wrap gap-2">
-                    {analytics.weakThemes.slice(0, 10).map((theme) => (
-                      <span key={theme.id} className="px-2 py-1 rounded-lg bg-rose-500/10 text-rose-300 text-xs">
-                        {localizedTitle(theme.title) || theme.slug} · {pct(theme.accuracy)}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-              </>
-            )}
-          </div>
-        </div>
+        <ChessDuelloRosterModal
+          items={members.map((m) => {
+            const linked = roster.find((s) => s.chessDuelloMemberId === m.id);
+            return { memberId: m.id, name: linked?.name ?? m.username, sub: linked ? m.username : 'Öğrenciyle eşlenmemiş' };
+          })}
+          initialMemberId={selectedMember.id}
+          clubId={activeClubId || undefined}
+          onClose={() => setSelectedMember(null)}
+        />
       ) : null}
 
       {selectedTournament ? (

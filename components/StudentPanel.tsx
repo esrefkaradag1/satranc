@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ImageWithFallback } from './ui/ImageWithFallback';
 import {
   Calendar,
   CalendarCheck,
@@ -1897,6 +1898,7 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
               platformStatsFetched={platformStatsFetched}
               onPlayPuzzle={viewAs === 'parent' ? () => {} : setPlayingPuzzle}
               onDailyGoalsComplete={viewAs === 'parent' ? undefined : handleDailyGoalsComplete}
+              onSubmitFiles={viewAs === 'parent' ? undefined : (homeworkId, files) => addHomeworkSubmission({ studentId: student.id, homeworkId, files })}
             />
           </div>
         )}
@@ -2864,11 +2866,7 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
               </h3>
               <div className="flex flex-wrap items-center gap-6">
                 <div className="w-24 h-24 rounded-2xl bg-slate-700/80 border-2 border-slate-600 overflow-hidden flex items-center justify-center shrink-0">
-                  {student.photoUrl ? (
-                    <img src={student.photoUrl} alt={student.name} className="w-full h-full object-cover" />
-                  ) : (
-                    <span className="text-2xl font-black text-slate-500">{initials(student.name)}</span>
-                  )}
+                  <ImageWithFallback src={student.photoUrl} alt={student.name} className="w-full h-full object-cover" fallback={<span className="text-2xl font-black text-slate-500">{initials(student.name)}</span>} />
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-xs text-slate-400 mb-2">Veli paneli girişinde kullanılan öğrenci fotoğrafı. JPG veya PNG yükleyebilirsiniz.</p>

@@ -40,7 +40,7 @@ import { DEFAULT_FEN, makeBuilderGame, applyMove, sideToMove,
   readLiveAnalysisChapter, appendLiveAnalysisMove, startNewLiveAnalysisAttempt,
   type LiveAnalysisChapterState,
   describeGameOutcomeFromFen, matedKingSquareFromFen, describeGameOutcome,
-  genId, migrateStudy, migrateChapter, studyDisplayEmoji,
+  studyEvalBarMode, PIECE_NAME_TR, genId, migrateStudy, migrateChapter, studyDisplayEmoji,
   normalizeStudentPlaysColor, canStudentDragPieceOnFen, studentCanMovePieces, studentPlaysColorLabel,
 } from '../lib/studyUtils';
 import { applyPuzzleMove, dropMatchesSolutionMove, fenAtPuzzleMoveIndex, normalizeStudyChapterPuzzle, resolveExpectedMoveSquares, resolveStudyChapterSolutionMoves } from '../lib/puzzlePlayUtils';
@@ -1128,25 +1128,25 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
     return null;
   }, [studentTurnCode]);
 
-  const engineDrivesEvalBar =
-    !vsComputer
-    && (
-      boardSettings.showEngineAnalysis
-      || boardSettings.showEvalBar
-      || boardSettings.showBestMoveArrows
-      || boardSettings.showVariationArrows
-    );
-
   // ── Eval çubuğu: StudyPage (kulüp paneli) ile AYNI, kanıtlanmış yol ──
   // Çubuğu EngineAnalysis'in `onEvalBarChange`'i sürer (gerçek Stockfish değeri).
   // EngineAnalysis `hidden lg:flex` sarmalayıcıda olsa da React tüm ekranlarda mount eder
   // (yalnızca görsel gizlenir), bu yüzden çubuk her ekranda beslenir.
   // Motor çubuğu sürmüyorsa (bulmacada gizli, VS bilgisayar oynarken, mat/pat) materyal/terminal göster.
   const terminalEval = useMemo(() => getTerminalEval(studyBoardFen), [studyBoardFen]);
+  /** Antrenör "Bilgisayar Analizi: Kapalı" seçtiyse motor, çubuk ve oklar gizlenir (öğrencinin kendi çalışması hariç). */
+  const analysisAllowed = !!selectedStudy && (
+    selectedStudy.computerAnalysis !== 'none'
+    || (!!studentId && String(selectedStudy.createdByStudentId ?? '') === String(studentId))
+  );
+  const evalBarMode = studyEvalBarMode(selectedStudy);
+  const vcInProgress = vsComputer && !isVcGameOver;
+  const evalBarAllowed =
+    analysisAllowed && evalBarMode !== 'off' && (!vcInProgress || evalBarMode === 'always');
   const engineDrivesBar =
     !hideEngineForStudentPuzzle
     && boardSettings.showEvalBar
-    && (!vsComputer || isVcGameOver)
+    && evalBarAllowed
     && !terminalEval;
 
   useEffect(() => {
@@ -1270,8 +1270,8 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
   }, [studyBoardFen, hideEngineForStudentPuzzle]);
 
   /** Bulmacada gizli; bilgisayara karşı ve normal çalışmada tahta yanında avantaj çubuğu */
-  const showEvalBar = !hideEngineForStudentPuzzle && boardSettings.showEvalBar;
-  const engineEnabled = boardSettings.showEngineAnalysis;
+  const showEvalBar = !hideEngineForStudentPuzzle && boardSettings.showEvalBar && evalBarAllowed;
+  const engineEnabled = analysisAllowed && boardSettings.showEngineAnalysis;
 
   const matedKingHighlight = useMemo(() => {
     const sq = matedKingSquareFromFen(studyBoardFen);
@@ -1507,7 +1507,6 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
 
       let highlightFrom: string | null = null;
       let highlightTo: string | null = null;
-      let hintText = '';
       let hintSan = '';
 
       if (effectiveChapter.interactiveType === 'liveAnalysis') {
@@ -1527,7 +1526,6 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
         highlightFrom = bestApplied?.from ?? null;
         highlightTo = bestApplied?.to ?? null;
         hintSan = bestApplied?.san ?? bestSan;
-        hintText = `İpucu: En iyi hamle (${hintSan})`;
       } else {
         const expectedRaw = chapterMovesForUi[currentMoveIndex];
         if (!expectedRaw) {
@@ -1542,7 +1540,6 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
         highlightFrom = squares.from;
         highlightTo = squares.to;
         hintSan = squares.san;
-        hintText = `İpucu: ${squares.from.toUpperCase()} → ${squares.to.toUpperCase()} (${hintSan})`;
       }
 
       if (!highlightFrom || !highlightTo) {
@@ -1550,26 +1547,15 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
         return;
       }
 
-      // Yalnızca beklenen hamle — tüm yasal hamle okları öğrenciyi yanıltıyordu
-      setBoardArrows([
-        {
-          startSquare: highlightFrom,
-          endSquare: highlightTo,
-          color: 'rgba(45, 212, 191, 0.95)',
-        },
-      ]);
+      // İpucu cevabı vermez: yalnızca oynanacak taş gösterilir. Cevap için "Çözümü uygula" var.
+      const piece = makeBuilderGame(fenForHint).get(highlightFrom as Square);
+      const hintText = `İpucu: Oynamanız gereken taş ${PIECE_NAME_TR[piece?.type ?? ''] ?? ''} (${highlightFrom})`;
       setOptionSquares({
         [highlightFrom]: {
           backgroundColor: 'rgba(45, 212, 191, 0.42)',
           boxShadow: 'inset 0 0 0 3px rgba(45, 212, 191, 0.85)',
         },
-        [highlightTo]: {
-          backgroundColor: 'rgba(52, 211, 153, 0.5)',
-          boxShadow: 'inset 0 0 0 3px rgba(16, 185, 129, 0.95)',
-        },
       });
-      setCircleMarks({ [highlightTo]: true });
-      setMoveFrom(highlightFrom);
       setLaHint(hintText);
       logStudyEvent({
         studyId: selectedStudy?.id,
@@ -2273,7 +2259,7 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
   const goStudyStart = useCallback(() => goToMove(0), [goToMove]);
   const goStudyEnd = useCallback(() => goToMove(navMaxPly), [goToMove, navMaxPly]);
 
-  const canPlayBestMove = !!engineTopMove && studentMoveEnabled && !vsComputer && !hideEngineForStudentPuzzle;
+  const canPlayBestMove = analysisAllowed && !!engineTopMove && studentMoveEnabled && !vsComputer && !hideEngineForStudentPuzzle;
 
   const playBestMove = useCallback(() => {
     if (!engineTopMove || !canPlayBestMove) return;
@@ -3441,7 +3427,7 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
                             }
                           }
 
-                          if (!vsComputer || isVcGameOver) {
+                          if (analysisAllowed && !vcInProgress) {
                             if (!hideEngineForStudentPuzzle && boardSettings.showVariationArrows && engineHoverMove) {
                               const k = `${engineHoverMove.from.toLowerCase()}-${engineHoverMove.to.toLowerCase()}`;
                               if (!seen.has(k)) {
@@ -3605,7 +3591,9 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
 
         {/* ── RIGHT ── */}
         <div className="hidden lg:flex w-[22rem] shrink-0 flex-col min-h-0 rounded-2xl bg-[#111827]/95 border border-white/[0.07] overflow-hidden shadow-xl shadow-black/20">
-          {!hideEngineForStudentPuzzle && (!vsComputer || isVcGameOver) && (
+          {!hideEngineForStudentPuzzle && analysisAllowed && (!vcInProgress || evalBarAllowed) && (
+            // Maç sürerken yalnızca çubuk beslenir; hamle önerileri öğrenciye gösterilmez.
+            <div className={vcInProgress ? 'hidden' : 'contents'}>
             <EngineAnalysis
               fen={studyBoardFen}
               enabled={
@@ -3617,9 +3605,10 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
               onToggle={() => updateBoardSettings(engineMasterTogglePatch(boardSettings))}
               onHoverMove={setEngineHoverMove}
               onTopMoveUpdate={setEngineTopMove}
-              onEvalBarChange={boardSettings.showEvalBar ? setEvalBar : undefined}
+              onEvalBarChange={boardSettings.showEvalBar && evalBarAllowed ? setEvalBar : undefined}
               onOpenBoardPrefs={() => setShowStudySettings(true)}
             />
+            </div>
           )}
 
           <div className={`${hideEngineForStudentPuzzle ? 'shrink-0' : 'flex-1 min-h-0'} overflow-y-auto bg-[#0f172a]/40 border-t border-white/[0.06]`}>

@@ -1,3 +1,4 @@
+import { PIECE_NAME_TR } from '../lib/studyUtils';
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Chessboard } from 'react-chessboard';
@@ -494,10 +495,18 @@ const StudentPuzzlePlayModal: React.FC<StudentPuzzlePlayModalProps> = ({
     ? fenBeforeSolutionMove(playFenRef.current, solutionMoves, studentMoveIndex)
     : game.fen();
 
-  const hintText = expectedStudentMove
-    ? formatMoveLabel(expectedMoveFen, expectedStudentMove)
+  // İpucu cevabı vermez: yalnızca oynanacak taşı söyler ve karesini işaretler.
+  const hintPiece = useMemo(() => {
+    if (!expectedStudentMove) return null;
+    const mv = applyPuzzleMove(makeGameFromFen(expectedMoveFen), expectedStudentMove);
+    return mv ? { square: mv.from as string, label: `${PIECE_NAME_TR[mv.piece] ?? 'Taş'} (${mv.from})` } : null;
+  }, [expectedStudentMove, expectedMoveFen]);
+  const hintMessage = hintRevealed
+    ? (hintPiece ? `Oynamanız gereken taş: ${hintPiece.label}` : 'Bu pozisyonda geçerli ipucu yok.')
     : null;
-  const showHintText = hintRevealed && hintText && hintText !== '—';
+  const hintSquareStyles: Record<string, React.CSSProperties> = hintRevealed && hintPiece && status !== 'solved'
+    ? { [hintPiece.square]: { backgroundColor: 'rgba(251, 191, 36, 0.65)' } }
+    : {};
   const remainingStudentMoves = useMemo(() => {
     const out: string[] = [];
     for (let i = currentPly; i < solutionMoves.length; i++) {
@@ -506,14 +515,6 @@ const StudentPuzzlePlayModal: React.FC<StudentPuzzlePlayModalProps> = ({
     }
     return out;
   }, [currentPly, solutionMoves, game.fen(), studentColor]);
-
-  const hintDisplayLabel = useMemo(() => {
-    if (studentMoveIndex != null) {
-      const label = displayPuzzleMoveLabel(playFenRef.current, solutionMoves, studentMoveIndex);
-      if (label) return label;
-    }
-    return '';
-  }, [currentPly, solutionMoves, game.fen(), studentColor, studentMoveIndex]);
 
   // Tıkla-oynat: taşa tıkla → yasal kareler → hedefe tıkla (sürükle-bırak ile aynı değerlendirme).
   const clickMove = useClickToMove({
@@ -527,7 +528,7 @@ const StudentPuzzlePlayModal: React.FC<StudentPuzzlePlayModalProps> = ({
     id: chessboardDomId('puzzle-play', playPuzzle?.id),
     position: game.fen(),
     boardOrientation: puzzleModalBoardOrientation,
-    squareStyles: { ...lastMoveSquares, ...clickMove.squareStyles },
+    squareStyles: { ...lastMoveSquares, ...hintSquareStyles, ...clickMove.squareStyles },
     onSquareClick: clickMove.onSquareClick,
     darkSquareStyle: { backgroundColor: '#779952' },
     lightSquareStyle: { backgroundColor: '#edeed1' },
@@ -542,7 +543,7 @@ const StudentPuzzlePlayModal: React.FC<StudentPuzzlePlayModalProps> = ({
   return createPortal(
     <>
     {promoElement}
-    <div className="modal-overlay z-[100] sm:!items-center sm:!justify-center sm:!p-6" onClick={handleClose}>
+    <div className="modal-overlay z-[100] sm:!items-center sm:!justify-center sm:!p-6" style={{ backdropFilter: 'none', background: 'rgba(5, 8, 18, 0.88)' }} onClick={handleClose}>
       {showSuccessToast && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[101] flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm shadow-lg border border-emerald-500/50 animate-in fade-in slide-in-from-top-2 duration-300">
           <CheckCircle2 className="w-5 h-5 shrink-0" />
@@ -625,10 +626,10 @@ const StudentPuzzlePlayModal: React.FC<StudentPuzzlePlayModalProps> = ({
                   <Lightbulb className="w-3.5 h-3.5" /> İpucu
                 </button>
               ) : null}
-              {showHintText ? (
+              {hintMessage && status === 'playing' ? (
                 <p className="text-xs text-amber-200/90 flex items-center gap-1.5">
                   <Lightbulb className="w-3.5 h-3.5 shrink-0" />
-                  <span>Beklenen hamle: {hintText}</span>
+                  <span>{hintMessage}</span>
                 </p>
               ) : null}
 
@@ -680,7 +681,7 @@ const StudentPuzzlePlayModal: React.FC<StudentPuzzlePlayModalProps> = ({
                         icon: 'retry',
                       },
                     ]}
-                    hint={hintRevealed ? (hintDisplayLabel ? `Beklenen hamle: ${hintDisplayLabel}` : 'Bu pozisyonda geçerli ipucu yok.') : null}
+                    hint={hintMessage}
                   />
                   <div className="flex flex-wrap gap-2">
                     <button

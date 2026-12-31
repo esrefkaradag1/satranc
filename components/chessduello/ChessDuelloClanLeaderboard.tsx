@@ -5,6 +5,13 @@ import {
   chessduelloFullLeaderboard,
   type ChessDuelloLeaderboardEntry,
 } from '../../lib/chessduelloClient';
+import type { Student } from '../../types';
+
+function Row({ onClick, className, children }: { onClick?: () => void; className: string; children: React.ReactNode }) {
+  return onClick
+    ? <button type="button" onClick={onClick} className={className}>{children}</button>
+    : <div className={className}>{children}</div>;
+}
 
 /**
  * ChessDuello klan sıralaması (GET /coach-api/v1/leaderboard) — ilk 3 podyum + liste.
@@ -16,6 +23,8 @@ export default function ChessDuelloClanLeaderboard({
   highlightMemberId,
   limit = 50,
   compact = false,
+  students,
+  onSelect,
 }: {
   clubId?: string;
   /** Öğrencinin kendi ChessDuello kullanıcı adı — satırı vurgulanır. */
@@ -23,7 +32,15 @@ export default function ChessDuelloClanLeaderboard({
   highlightMemberId?: string | null;
   limit?: number;
   compact?: boolean;
+  /** Personel görünümü: üyenin altında eşlenen öğrencinin adı yazılır. */
+  students?: Student[];
+  /** Personel görünümü: satıra tıklanınca üyenin ayrıntısı açılır. */
+  onSelect?: (memberId: string) => void;
 }) {
+  const nameByMember = useMemo(
+    () => new Map((students ?? []).filter((s) => s.chessDuelloMemberId).map((s) => [s.chessDuelloMemberId!.trim(), s.name])),
+    [students],
+  );
   const [rows, setRows] = useState<ChessDuelloLeaderboardEntry[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -98,7 +115,7 @@ export default function ChessDuelloClanLeaderboard({
           const badge = champ ? 'bg-amber-400 text-black' : place === 2 ? 'bg-slate-300 text-black' : 'bg-amber-700 text-white';
           const hi = isHighlighted(e);
           return (
-            <div key={e.id} className={`flex flex-col items-center ${champ ? '-mt-3' : ''}`}>
+            <Row key={e.id} onClick={onSelect ? () => onSelect(e.id) : undefined} className={`flex flex-col items-center ${champ ? '-mt-3' : ''}`}>
               {champ ? <Crown className="w-5 h-5 text-amber-400 mb-1" /> : <div className="h-6" />}
               <div className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-full ring-2 ${ring} overflow-hidden bg-slate-800 flex items-center justify-center text-slate-300`}>
                 {e.avatarUrl ? (
@@ -111,11 +128,11 @@ export default function ChessDuelloClanLeaderboard({
                 </span>
               </div>
               <div className={`mt-2 w-full rounded-xl px-2 py-2 text-center border ${hi ? 'border-violet-400/60 bg-violet-500/15' : 'border-white/[0.07] bg-slate-800/60'}`}>
-                <div className="text-xs font-bold text-white truncate" title={e.username}>{e.username}</div>
+                <div className="text-xs font-bold text-white truncate" title={e.username}>{nameByMember.get(e.id) ?? e.username}</div>
                 <div className="text-base font-black text-white tabular-nums leading-none mt-0.5">{e.eloRating}</div>
                 <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">ELO</div>
               </div>
-            </div>
+            </Row>
           );
         })}
       </div>
@@ -126,9 +143,10 @@ export default function ChessDuelloClanLeaderboard({
           {rest.map((e) => {
             const hi = isHighlighted(e);
             return (
-              <div
+              <Row
                 key={e.id}
-                className={`flex items-center gap-3 px-3 py-2.5 ${hi ? 'bg-violet-500/15' : 'bg-slate-900/40'}`}
+                onClick={onSelect ? () => onSelect(e.id) : undefined}
+                className={`flex w-full items-center gap-3 px-3 py-2.5 text-left ${onSelect ? 'hover:bg-white/[0.06]' : ''} ${hi ? 'bg-violet-500/15' : 'bg-slate-900/40'}`}
               >
                 <span className="w-7 text-center text-xs font-black text-slate-400 tabular-nums">#{e.rank}</span>
                 <div className="w-9 h-9 rounded-full bg-slate-800 overflow-hidden flex items-center justify-center text-slate-400 shrink-0">
@@ -136,14 +154,15 @@ export default function ChessDuelloClanLeaderboard({
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className={`text-sm font-bold truncate ${hi ? 'text-violet-200' : 'text-white'}`} title={e.username}>
-                    {e.username}
+                    {nameByMember.get(e.id) ?? e.username}
                   </div>
+                  {nameByMember.has(e.id) ? <div className="truncate text-xs text-slate-500">{e.username}</div> : null}
                 </div>
                 <div className="text-right shrink-0">
                   <div className="text-sm font-black text-white tabular-nums leading-none">{e.eloRating}</div>
                   <div className="text-[9px] font-bold text-slate-500 uppercase tracking-wider">ELO</div>
                 </div>
-              </div>
+              </Row>
             );
           })}
         </div>

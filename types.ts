@@ -504,6 +504,16 @@ export interface StudentDailyTarget {
   }>;
 }
 
+/** Ödeve eklenen dosya (özel depoda `path`) veya bağlantı (`url`). */
+export interface HomeworkAttachment {
+  id: string;
+  kind: 'pdf' | 'image' | 'video' | 'link';
+  name: string;
+  path?: string;
+  url?: string;
+  size?: number;
+}
+
 export interface HomeworkAssignment {
   id: string;
   title: string;
@@ -530,6 +540,8 @@ export interface HomeworkAssignment {
   hintCount?: number;
   description?: string;
   assignmentType?: AssignmentType;
+  /** PDF / fotoğraf / video / bağlantı */
+  attachments?: HomeworkAttachment[];
 }
 
 /** Öğrencinin ödevi bitirdiğini işaretlemesi (antrenör panelinde Tamamlandı/teslim edildi olarak görünür) */
@@ -538,6 +550,8 @@ export interface HomeworkSubmission {
   studentId: string;
   homeworkId: string;
   submittedAt: string; // ISO
+  /** Öğrencinin teslim ettiği dosyalar */
+  files?: HomeworkAttachment[];
 }
 
 /** Öğrencinin tek bir bulmaca denemesi (AI analiz ve antrenör görünümü için) */

@@ -3,7 +3,8 @@ import {
   Grid, RefreshCw, Play, Clock, Search, CheckCircle2, CircleDashed,
   ChevronDown, ChevronUp, Target, ExternalLink, AlertCircle,
 } from 'lucide-react';
-import type { HomeworkAssignment, HomeworkPuzzleAttempt, HomeworkSubmission, Puzzle, Student } from '../../types';
+import { StudentHomeworkFiles } from './StudentHomeworkFiles';
+import type { HomeworkAssignment, HomeworkAttachment, HomeworkPuzzleAttempt, HomeworkSubmission, Puzzle, Student } from '../../types';
 import { evaluatePlatformDailyGoals } from '../../lib/homeworkPlatformUtils';
 import { homeworkHasPlatformGoals } from '../../lib/homeworkStatsBuilders';
 import { homeworkDueEndMs, isDailyHomeworkDayClosed } from '../../lib/homeworkDayUtils';
@@ -47,6 +48,8 @@ type Props = {
   platformStatsFetched?: boolean;
   onPlayPuzzle: (payload: HomeworkPlayPayload) => void;
   onDailyGoalsComplete?: (homeworkId: string) => void;
+  /** Dosyalı ödev teslimi; verilmezse salt okunur */
+  onSubmitFiles?: (homeworkId: string, files: HomeworkAttachment[]) => Promise<boolean>;
 };
 
 function formatDateTR(iso?: string) {
@@ -157,7 +160,9 @@ export function buildHomeworkProgress(
   const dailyStarted = hasDailyTargets && (todayPlatformPuzzleSolved > 0 || todayExternalGameCount > 0);
   const dailyGoalCount = (dailyGameTarget > 0 ? 1 : 0) + (dailyPuzzleTarget > 0 ? 1 : 0);
   const dailyGoalDoneCount = (dailyGameTarget > 0 && gameGoalMet ? 1 : 0) + (dailyPuzzleTarget > 0 && puzzleGoalMet ? 1 : 0);
-  const puzzlesDone = total === 0 || solvedCount >= total;
+  // Dosyalı ödevde sayılacak bulmaca yok; yalnızca teslim edilince tamamlanır.
+  const awaitingSubmit = total === 0 && (hw.attachments?.length ?? 0) > 0 && !submitted;
+  const puzzlesDone = !awaitingSubmit && (total === 0 || solvedCount >= total);
   const isPlatformHomework = total === 0 && (hasDailyTargets || homeworkHasPlatformGoals(hw));
 
   let progressPct: number;
@@ -262,6 +267,7 @@ export const StudentHomeworkPanel: React.FC<Props> = ({
   platformStatsFetched = false,
   onPlayPuzzle,
   onDailyGoalsComplete,
+  onSubmitFiles,
 }) => {
   const parentView = viewAs === 'parent';
   const [search, setSearch] = useState('');
@@ -348,6 +354,8 @@ export const StudentHomeworkPanel: React.FC<Props> = ({
       ? false
       : expandedId === item.hw.id || item.hwPuzzles.length <= 4;
     const hasDaily = item.dailyPuzzleTarget > 0 || item.dailyGameTarget > 0;
+    const hasFiles = (item.hw.attachments?.length ?? 0) > 0;
+    const isFileHomework = hasFiles && item.hwPuzzles.length === 0 && !hasDaily;
     const isDailyOnly = item.hwPuzzles.length === 0 && hasDaily;
     const isPlatformProgram = isDailyOnly || (item.hwPuzzles.length === 0 && homeworkHasPlatformGoals(item.hw));
     const studentTarget = item.hw.studentDailyTargets?.[student.id];
@@ -381,7 +389,7 @@ export const StudentHomeworkPanel: React.FC<Props> = ({
                 )}
               </div>
               {item.hw.description && (
-                <p className="text-slate-400 text-sm mt-1 line-clamp-2">{item.hw.description}</p>
+                <p className={`text-slate-400 text-sm mt-1 ${isFileHomework ? 'whitespace-pre-line' : 'line-clamp-2'}`}>{item.hw.description}</p>
               )}
             </div>
             <div className="text-right shrink-0">
@@ -401,8 +409,10 @@ export const StudentHomeworkPanel: React.FC<Props> = ({
                 </>
               ) : (
                 <>
-                  <p className="text-2xl font-black text-white tabular-nums">{item.solvedCount}/{item.hwPuzzles.length}</p>
-                  <p className="text-[10px] text-slate-500 font-bold uppercase">bulmaca</p>
+                  <p className="text-2xl font-black text-white tabular-nums">
+                    {isFileHomework ? item.hw.attachments!.length : `${item.solvedCount}/${item.hwPuzzles.length}`}
+                  </p>
+                  <p className="text-[10px] text-slate-500 font-bold uppercase">{isFileHomework ? 'dosya' : 'bulmaca'}</p>
                 </>
               )}
             </div>
@@ -423,7 +433,7 @@ export const StudentHomeworkPanel: React.FC<Props> = ({
 
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
             <span>Son tarih: <strong className="text-slate-200">{formatDateTR(item.hw.dueDate)}</strong></span>
-            <span>Puan: <strong className="text-amber-400">{item.totalPoints}</strong></span>
+            {isFileHomework ? null : <span>Puan: <strong className="text-amber-400">{item.totalPoints}</strong></span>}
             {item.wrongCount > 0 && (
               <span className="text-rose-400">{item.wrongCount} yanlış deneme</span>
             )}
@@ -445,6 +455,15 @@ export const StudentHomeworkPanel: React.FC<Props> = ({
               )}
             </div>
           )}
+
+          {hasFiles ? (
+            <StudentHomeworkFiles
+              homework={item.hw}
+              studentId={student.id}
+              submission={homeworkSubmissions.find((s) => s.studentId === student.id && s.homeworkId === item.hw.id)}
+              onSubmit={parentView ? undefined : onSubmitFiles}
+            />
+          ) : null}
 
           {isPlatformProgram ? (
             <StudentWeeklyHomeworkGrid

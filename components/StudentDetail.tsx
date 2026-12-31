@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ImageWithFallback } from './ui/ImageWithFallback';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -2079,11 +2080,7 @@ const StudentDetail: React.FC<{
         <div className="lg:col-span-2 flex items-center gap-4 sm:gap-6 min-w-0 w-full">
           <div className="relative shrink-0">
             <div className="w-16 h-16 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-2xl bg-gradient-to-br from-indigo-500/30 to-violet-500/30 border-2 border-white/20 flex items-center justify-center text-lg sm:text-3xl font-black text-white shadow-2xl overflow-hidden backdrop-blur-sm">
-              {student.photoUrl ? (
-                <img src={student.photoUrl} alt={student.name} className="w-full h-full object-cover" />
-              ) : (
-                <span className="bg-gradient-to-br from-indigo-400 to-violet-400 bg-clip-text text-transparent">{initials(student.name)}</span>
-              )}
+              <ImageWithFallback src={student.photoUrl} alt={student.name} className="w-full h-full object-cover" fallback={<span className="bg-gradient-to-br from-indigo-400 to-violet-400 bg-clip-text text-transparent">{initials(student.name)}</span>} />
             </div>
             {/* Status dot on Avatar */}
             <span className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full border-4 border-slate-900 flex items-center justify-center ${derived.status === 'active' ? 'bg-emerald-400' : 'bg-rose-400'}`} />
@@ -4492,7 +4489,7 @@ const EditStudentModal: React.FC<{
                 <div className="relative aspect-square rounded-xl overflow-hidden bg-slate-800 border-2 border-dashed border-slate-700 group cursor-pointer hover:border-indigo-500/50 transition-colors">
                   {photoPreview ? (
                     <>
-                      <img src={photoPreview} alt="Preview" className="w-full h-full object-cover" />
+                      <ImageWithFallback src={photoPreview} alt="Öğrenci fotoğrafı" className="w-full h-full object-cover" fallback={<div className="flex h-full items-center justify-center p-4 text-center text-xs text-slate-400">Fotoğraf dosyası bulunamadı. Yeniden yükleyin.</div>} />
                       <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                         <Camera className="w-8 h-8 text-white" />
                       </div>

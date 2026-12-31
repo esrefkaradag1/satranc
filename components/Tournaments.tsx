@@ -48,10 +48,13 @@ function toLocalDatetimeInputValue(d: Date): string {
   return new Date(localMs).toISOString().slice(0, 16);
 }
 
+const DUELLO_PREVIEW_COUNT = 3;
+
 function chessDuelloStatusLabel(status: string): string {
   const value = status.trim().toLowerCase();
   if (value === 'running' || value === 'active') return 'Devam ediyor';
   if (value === 'ended' || value === 'finished' || value === 'completed') return 'Tamamlandı';
+  if (value === 'retired') return 'Kaldırıldı';
   if (value === 'upcoming' || value === 'scheduled') return 'Yakında';
   return status || '—';
 }
@@ -128,6 +131,15 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
   const [chessDuelloTournaments, setChessDuelloTournaments] = useState<ChessDuelloTournament[]>([]);
   const [chessDuelloLoading, setChessDuelloLoading] = useState(true);
   const [chessDuelloError, setChessDuelloError] = useState('');
+
+  const [showAllDuello, setShowAllDuello] = useState(false);
+  // En yeni turnuvalar önce; kapalıyken yalnızca ilk 3'ü görünür.
+  const shownDuelloTournaments = useMemo(() => {
+    const sorted = [...chessDuelloTournaments].sort(
+      (a, b) => (Date.parse(b.startDate ?? '') || 0) - (Date.parse(a.startDate ?? '') || 0),
+    );
+    return showAllDuello ? sorted : sorted.slice(0, DUELLO_PREVIEW_COUNT);
+  }, [chessDuelloTournaments, showAllDuello]);
 
   const chessDuelloClubId = useMemo(
     () => resolveAuthClubId(auth, coaches, clubs, branchOfficeRecords) ?? (clubs.length === 1 ? clubs[0].id : ''),
@@ -644,7 +656,7 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
             <p className="rounded-xl bg-slate-900/40 px-4 py-3 text-sm text-slate-500">Bu kulüp için ChessDuello turnuvası bulunmuyor veya bağlantı yapılandırılmamış.</p>
           ) : chessDuelloTournaments.length > 0 ? (
             <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
-              {chessDuelloTournaments.map((tournament) => (
+              {shownDuelloTournaments.map((tournament) => (
                 <article key={tournament.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-700/40 bg-slate-900/40 px-4 py-3">
                   <div className="min-w-0">
                     <h3 className="truncate text-sm font-semibold text-white">{tournamentTitle(tournament)}</h3>
@@ -655,6 +667,16 @@ const Tournaments: React.FC<TournamentsProps> = ({ branch, role = 'admin' }) => 
                 </article>
               ))}
             </div>
+          ) : null}
+          {!chessDuelloError && chessDuelloTournaments.length > DUELLO_PREVIEW_COUNT ? (
+            <button
+              type="button"
+              onClick={() => setShowAllDuello((v) => !v)}
+              aria-expanded={showAllDuello}
+              className="mt-3 w-full rounded-xl border border-slate-700/50 py-2.5 text-xs font-semibold text-slate-300 transition-colors hover:bg-slate-700/30 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+            >
+              {showAllDuello ? 'Daralt' : `Diğer ${chessDuelloTournaments.length - DUELLO_PREVIEW_COUNT} turnuvayı göster`}
+            </button>
           ) : null}
         </div>
       </section>
