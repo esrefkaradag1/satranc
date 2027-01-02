@@ -29,6 +29,7 @@ import {
   wasHarvestedToday,
 } from '../lib/leaderboardPeriodRemoteStore';
 import { PERIOD_GAME_COUNT_VERSION, type CachedStudentPeriodStats } from '../lib/leaderboardPeriodCache';
+import { isChessComGameAborted } from '../lib/platformWeekStatsDerive';
 import {
   buildLeaderboardPlatformSnapshot,
   leaderboardModeRating,
@@ -223,8 +224,13 @@ function statsFromLichessActivity(
   };
 }
 
+/**
+ * Yalnızca dönemin içindeki günler toplanır: hafta ayın 1'inde başlatıldığı için çağıranın
+ * verdiği "bu haftanın günleri" önceki ayın son günlerini de içerebilir.
+ */
 function statsFromPlatformDays(
   byDay: Record<string, PlatformDayStats> | undefined,
+  bounds: PeriodBounds,
 ): Omit<CachedStudentPeriodStats, 'cachedAt'> {
   const empty = {
     puzzles: 0,
@@ -238,7 +244,9 @@ function statsFromPlatformDays(
     countVersion: PERIOD_GAME_COUNT_VERSION,
   };
   if (!byDay) return empty;
-  for (const stats of Object.values(byDay)) {
+  const periodDays = new Set(isoDaysInBounds(bounds));
+  for (const [day, stats] of Object.entries(byDay)) {
+    if (!periodDays.has(day.slice(0, 10))) continue;
     empty.puzzles += Math.max(
       0,
       stats.puzzlePassed || ((stats.lichessPuzzlePassed || 0) + (stats.chessComPuzzlePassed || 0)),
@@ -315,6 +323,7 @@ async function fetchChessComGamesForPeriod(
         const ms = (game.end_time ?? 0) * 1000;
         if (ms <= 0 || !isEpochMsInPeriod(ms, bounds)) continue;
         if (!chessComGameInvolvesUser(game, trimmed)) continue;
+        if (isChessComGameAborted(game)) continue;
         all.push(game);
       }
     }
@@ -424,7 +433,7 @@ async function studentPeriodStats(
       gameResultsByMode: cached.gameResultsByMode,
     });
     if (opts?.remote) merged = mergePeriodStatsMax(merged, opts.remote);
-    const fromDays = statsFromPlatformDays(opts?.dayStats);
+    const fromDays = statsFromPlatformDays(opts?.dayStats, bounds);
     if (fromDays.puzzles > 0 || fromDays.games > 0 || fromDays.puzzleWrong > 0) {
       merged = mergePeriodStatsMax(merged, withHomeworkInternals(fromDays, internalCorrect, internalWrong));
     }
@@ -437,7 +446,7 @@ async function studentPeriodStats(
 
   let merged = cached ? mergePeriodStatsMax(cached, fresh) : fresh;
   if (opts?.remote) merged = mergePeriodStatsMax(merged, opts.remote);
-  const fromDays = statsFromPlatformDays(opts?.dayStats);
+  const fromDays = statsFromPlatformDays(opts?.dayStats, bounds);
   if (fromDays.puzzles > 0 || fromDays.games > 0 || fromDays.puzzleWrong > 0) {
     merged = mergePeriodStatsMax(merged, withHomeworkInternals(fromDays, internalCorrect, internalWrong));
   }
@@ -656,7 +665,7 @@ export async function persistLeaderboardStatsFromDays(
   const internalWrong = homeworkAttempts.filter(
     (a) => a.studentId === student.id && isTimestampInPeriod(a.timestamp, bounds) && !a.correct,
   ).length;
-  const fromDays = withHomeworkInternals(statsFromPlatformDays(byDay), internalCorrect, internalWrong);
+  const fromDays = withHomeworkInternals(statsFromPlatformDays(byDay, bounds), internalCorrect, internalWrong);
   const cached = readCachedStudentPeriodStats(student.id, bounds);
   const merged = cached ? mergePeriodStatsMax(cached, fromDays) : fromDays;
   writeCachedStudentPeriodStats(student.id, bounds, merged);
@@ -703,32 +712,36 @@ function hasMissingGameResults(
   return !!stats && stats.games > sumGameResultsByMode(stats.gameResultsByMode).games;
 }
 
-const RESULTS_FILL_KEY = 'lb-results-fill-v2';
+const RESULTS_FILL_KEY = 'lb-results-fill-v3';
 /** Uzun aylık listeler Lichess'te saniyede ~20 maçla akar; 12 sn yetmiyordu. */
 const RESULTS_FETCH_TIMEOUT_MS = 45_000;
 /** Eksik/yarıda kalan listeyi aynı gün yeniden dene (tam sonuç gelirse gün boyu denenmez). */
 const RESULTS_FILL_RETRY_MS = 20 * 60_000;
 
-/** Aynı öğrenci+dönem için sonuç taraması günde bir kez denenir (bulunamazsa sonsuz döngü olmasın). */
-function resultsFillAttemptedToday(studentId: string, bounds: PeriodBounds): boolean {
+/**
+ * Aynı öğrenci+dönem için sonuç taraması günde bir kez denenir (bulunamazsa sonsuz döngü olmasın).
+ * Denemeden sonra öğrenci yeni maç oynadıysa (sayı arttıysa) aynı gün yeniden denenir.
+ */
+function resultsFillAttemptedToday(studentId: string, bounds: PeriodBounds, games: number): boolean {
   try {
     const raw = window.localStorage.getItem(RESULTS_FILL_KEY);
     const map = raw ? (JSON.parse(raw) as Record<string, string>) : {};
-    const [day, retryAt] = (map[`${studentId}:${bounds.startMs}`] ?? '').split('|');
+    const [day, retryAt, triedGames] = (map[`${studentId}:${bounds.startMs}`] ?? '').split('|');
     if (day !== istanbulDayKey(new Date())) return false;
+    if (games > Number(triedGames || 0)) return false;
     return !retryAt || Date.now() < Number(retryAt);
   } catch {
     return false;
   }
 }
 
-function markResultsFillAttempted(studentId: string, bounds: PeriodBounds, complete: boolean): void {
+function markResultsFillAttempted(studentId: string, bounds: PeriodBounds, complete: boolean, games: number): void {
   try {
     const raw = window.localStorage.getItem(RESULTS_FILL_KEY);
     const map = raw ? (JSON.parse(raw) as Record<string, string>) : {};
     const today = istanbulDayKey(new Date());
     for (const k of Object.keys(map)) if (!map[k]?.startsWith(today)) delete map[k];
-    map[`${studentId}:${bounds.startMs}`] = complete ? today : `${today}|${Date.now() + RESULTS_FILL_RETRY_MS}`;
+    map[`${studentId}:${bounds.startMs}`] = `${today}|${complete ? '' : Date.now() + RESULTS_FILL_RETRY_MS}|${games}`;
     window.localStorage.setItem(RESULTS_FILL_KEY, JSON.stringify(map));
   } catch {
     /* depolama yoksa yine çalışır */
@@ -746,7 +759,7 @@ async function fillGameResultsFromGameLists(
   bounds: PeriodBounds,
 ): Promise<Omit<CachedStudentPeriodStats, 'cachedAt'>> {
   if (!hasMissingGameResults(stats) || !student.id) return stats;
-  if (resultsFillAttemptedToday(String(student.id), bounds)) return stats;
+  if (resultsFillAttemptedToday(String(student.id), bounds, stats.games)) return stats;
   const lichessUsername = student.lichessUsername?.trim();
   const chessComUsername = student.chessComUsername?.trim();
   if (!lichessUsername && !chessComUsername) return stats;
@@ -780,7 +793,7 @@ async function fillGameResultsFromGameLists(
   const t = sumGameResultsByMode(byMode);
   // Lichess limit yüzünden atlandı/yarıda kaldıysa "denendi" sayma; sonraki taramada tekrar dene.
   if (!lichessSkipped && !(lichessUsername && isLichessGloballyRateLimited())) {
-    markResultsFillAttempted(String(student.id), bounds, t.games >= stats.games);
+    markResultsFillAttempted(String(student.id), bounds, t.games >= stats.games, stats.games);
   }
 
   if (t.games <= sumGameResultsByMode(stats.gameResultsByMode).games) return stats;
@@ -852,7 +865,7 @@ export async function fillClubMissingGameResults(
       const local = readCachedStudentPeriodStats(student.id, bounds);
       const stats = local && server ? mergePeriodStatsMax(local, server) : (server ?? local);
       if (!stats || !hasMissingGameResults(stats)) continue;
-      if (resultsFillAttemptedToday(String(student.id), bounds)) continue;
+      if (resultsFillAttemptedToday(String(student.id), bounds, stats.games)) continue;
       const before = sumGameResultsByMode(stats.gameResultsByMode).games;
       const filled = await fillGameResultsFromGameLists(stats, student, bounds);
       if (sumGameResultsByMode(filled.gameResultsByMode).games <= before) continue;
@@ -904,7 +917,7 @@ export async function harvestClubLeaderboardDaily(
     const c = readCachedStudentPeriodStats(peer.id, bounds);
     if (
       (hasMissingGameResults(r) || hasMissingGameResults(c))
-      && !resultsFillAttemptedToday(String(peer.id), bounds)
+      && !resultsFillAttemptedToday(String(peer.id), bounds, Math.max(r?.games ?? 0, c?.games ?? 0))
     ) {
       return true;
     }

@@ -66,6 +66,7 @@ const TEMPLATE_VARS = [
   'ogrenci_adi', 'veli_adi', 'kullanici_adi', 'sifre', 'veli_pin',
   'ders_adi', 'ders_linki', 'form_linki', 'kulup_adi', 'grup', 'tarih', 'saat',
   'bulmaca_hedef', 'mac_hedef', 'bulmaca_sayisi', 'mac_sayisi', 'antrenman_adi',
+  'aidat_ayi', 'aidat_tutari', 'turnuva_adi', 'turnuva_tarihi',
 ];
 
 const TEMPLATE_KEY_LABELS: Record<string, string> = {
@@ -78,6 +79,9 @@ const TEMPLATE_KEY_LABELS: Record<string, string> = {
   training_completed: 'Antrenman tamam',
   training_partial: 'Antrenman kısmi',
   training_incomplete: 'Antrenman eksik',
+  dues_reminder: 'Aidat hatırlatma',
+  dues_overdue: 'Aidat gecikti',
+  tournament_invite: 'Turnuva daveti',
 };
 
 function templateKeyLabel(key?: string): string {
@@ -244,11 +248,13 @@ const WhatsAppManagement: React.FC = () => {
     saveWhatsAppConfig(next);
     const { enabled: _localEnabled, ...withoutEnabled } = next;
     const serverConfig: Partial<typeof config> = opts?.enabled === true ? next : withoutEnabled;
+    // Genel WhatsApp hesabı yalnız yöneticinindir; kulüp/antrenör ekranı sunucuya ayar yazmaz.
+    if (clubScoped) return;
     void saveWhatsAppServerSettings({ config: serverConfig }).then((r) => {
       if (!r.ok && r.error) setServerSyncNote(r.error);
       else setServerSyncNote('Sunucu ayarları güncellendi');
     });
-  }, []);
+  }, [clubScoped]);
 
   /** Cihazı yapılandırmaya bağla (en son localStorage değerleri üzerine yazar). */
   const bindDevice = useCallback((regId: string, phone?: string) => {
@@ -261,7 +267,8 @@ const WhatsAppManagement: React.FC = () => {
         devicePhone: phone || current.devicePhone,
         authMode: undefined,
       },
-      { enabled: true },
+      // `enabled` gönderilmez: tarayıcıdaki boş/bayat ayar, cihaz eşitlenirken
+      // sunucudaki otomatik gönderimi kapatıyordu.
     );
   }, [persistConfig]);
 
@@ -772,8 +779,8 @@ const WhatsAppManagement: React.FC = () => {
       const r = await sendWhatsAppBulk(recipients, { branchOffice });
       setLogs(loadWhatsAppLogs());
       if (r.sent > 0) scheduleDeliveryCheck();
-      if (!config.enabled) {
-        showToast('Otomatik gönderim kapalı — API Ayarlarından açın (WaMessage).', 'warning');
+      if (r.sent === 0 && r.manual === 0 && !config.enabled) {
+        showToast(clubScoped ? 'Otomatik gönderim kapalı. Yönetici açtığında mesajlar buradan gider.' : 'Otomatik gönderim kapalı — API Ayarlarından açın (WaMessage).', 'warning');
       } else if (r.sent > 0) {
         showToast(
           `${r.sent} mesaj sağlayıcıya iletildi (teslim ~1 dk içinde netleşir)${r.failed ? ` · ${r.failed} hata` : ''}.`,
@@ -1372,9 +1379,9 @@ Mesajınızı buraya yazın.
               Varsayılanlara dön
             </button>
           </div>
-          {(['kayit', 'ders', 'antrenman'] as const).map((category) => {
+          {(['kayit', 'ders', 'antrenman', 'aidat', 'turnuva'] as const).map((category) => {
             const events = NOTIFICATION_EVENTS.filter((e) => NOTIFICATION_EVENT_META[e].category === category);
-            const categoryLabel = category === 'kayit' ? 'Kayıt' : category === 'ders' ? 'Ders' : 'Antrenman';
+            const categoryLabel = category === 'kayit' ? 'Kayıt' : category === 'ders' ? 'Ders' : category === 'aidat' ? 'Aidat' : category === 'turnuva' ? 'Turnuva' : 'Antrenman';
             return (
               <div key={category} className="mb-6">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">{categoryLabel}</h3>

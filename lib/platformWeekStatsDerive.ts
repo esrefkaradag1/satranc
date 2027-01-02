@@ -15,9 +15,14 @@ export type ChessComGameRow = {
   uuid?: string;
   url?: string;
   end_time?: number;
-  white?: { username?: string };
-  black?: { username?: string };
+  white?: { username?: string; result?: string };
+  black?: { username?: string; result?: string };
 };
+
+/** Başlamadan iptal edilen maç: kazanan/kaybeden yok, maç sayısına girmez. */
+export function isChessComGameAborted(game: ChessComGameRow): boolean {
+  return game.white?.result === 'aborted' || game.black?.result === 'aborted';
+}
 
 function chessComGameInvolvesUser(game: ChessComGameRow, username: string): boolean {
   const u = username.trim().toLowerCase();
@@ -108,6 +113,7 @@ export function chessComGamesForDay(
   return monthGames.filter(
     (g) =>
       chessComGameInvolvesUser(g, trimmed) &&
+      !isChessComGameAborted(g) &&
       g.end_time &&
       (
         istanbulDayKey(new Date(g.end_time * 1000)) === target

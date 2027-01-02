@@ -1,32 +1,33 @@
 import React, { useMemo } from 'react';
 import { Shield, Check } from 'lucide-react';
 import {
-  coachGrantablePermissionDefs,
-  groupedCoachGrantablePermissions,
-  defaultPermissionsForRole,
+  groupedPermissionsForRoleEditor,
+  homePermissionKey,
+  permissionKeysForRoleEditor,
 } from '../../lib/rolePermissions';
 
 type Props = {
   value: string[];
+  /** Özel yetki verilmeyen antrenörün aldığı izinler */
+  defaultKeys: string[];
   onChange: (keys: string[]) => void;
 };
 
 const BASIC_COACH_KEYS = [
   'dashboard',
-  'students',
   'student-list',
-  'student-detail',
   'homework',
   'attendance',
   'messages',
 ];
 
-export const CoachPermissionsPicker: React.FC<Props> = ({ value, onChange }) => {
-  const grouped = useMemo(() => groupedCoachGrantablePermissions(), []);
-  const allKeys = useMemo(() => coachGrantablePermissionDefs().map((p) => p.key), []);
-  const defaultKeys = useMemo(() => defaultPermissionsForRole('coach'), []);
+export const CoachPermissionsPicker: React.FC<Props> = ({ value, defaultKeys, onChange }) => {
+  const grouped = useMemo(() => groupedPermissionsForRoleEditor('coach'), []);
+  const allKeys = useMemo(() => permissionKeysForRoleEditor('coach'), []);
+  const homeKey = homePermissionKey('coach');
 
   const toggle = (key: string) => {
+    if (key === homeKey) return;
     onChange(value.includes(key) ? value.filter((k) => k !== key) : [...value, key]);
   };
 
@@ -62,7 +63,7 @@ export const CoachPermissionsPicker: React.FC<Props> = ({ value, onChange }) => 
         </div>
       </div>
       <p className="text-[10px] text-slate-500">
-        Antrenör girişinde göreceği menüler (kulüp panelindeki tüm modüller). {value.length} / {allKeys.length} izin seçili.
+        Antrenör girişinde göreceği menüler (Anasayfa her zaman açıktır). {value.length} / {allKeys.length} izin seçili.
       </p>
       <div className="max-h-72 overflow-y-auto rounded-lg border border-slate-700/60 bg-slate-950/40 p-2 space-y-3 custom-scrollbar">
         {grouped.map(([category, perms]) => (

@@ -1,3 +1,4 @@
+import { CommentMoveTag } from './CommentMoveTag';
 import React, { useRef, useEffect, useCallback } from 'react';
 import { Trash2, ArrowUpRight, MousePointer2 } from 'lucide-react';
 import type { StudyChapter } from '../../lib/studyTypes';
@@ -195,6 +196,11 @@ export const StudyMoveTree: React.FC<StudyMoveTreeProps> = ({
           isActive ? 'bg-slate-700/55 ring-1 ring-[#3692e7]/30' : 'bg-slate-800/45'
         } ${compact ? 'text-[11px]' : 'text-xs'}`}
       >
+        <CommentMoveTag
+          white={isBlackToMove ? plyIndex % 2 === 1 : plyIndex % 2 === 0}
+          moveNumber={startMoveNumber + Math.floor((plyIndex + (isBlackToMove ? 1 : 0)) / 2)}
+          san={moves[plyIndex]}
+        />
         {text}
       </div>
     );
@@ -380,8 +386,12 @@ export const StudyMoveTree: React.FC<StudyMoveTreeProps> = ({
       const moveComment = chapter.moveComments?.[plyIndex]?.trim();
       if (moveComment) {
         inlineNodes.push(
-          <span key={`c-${plyIndex}`} className="text-slate-500 italic mx-0.5">
-            {'{'}{moveComment}{'}'}
+          <span key={`c-${plyIndex}`} className="text-slate-400 italic mx-1">
+            <CommentMoveTag
+              white={isWhiteTurn}
+              moveNumber={startMoveNumber + Math.floor((plyIndex + (isBlackToMove ? 1 : 0)) / 2)}
+            />
+            {moveComment}
           </span>,
         );
       }

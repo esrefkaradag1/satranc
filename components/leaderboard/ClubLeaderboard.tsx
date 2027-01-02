@@ -144,11 +144,14 @@ function RecordCell({
   wins,
   draws,
   losses,
+  games = 0,
   layout = 'stack',
 }: {
   wins: number;
   draws: number;
   losses: number;
+  /** Toplam maç; sonucu henüz alınmamış maç varsa fark ayrıca yazılır. */
+  games?: number;
   layout?: 'stack' | 'inline';
 }) {
   const rate = winRatePercent(wins, draws, losses);
@@ -168,12 +171,18 @@ function RecordCell({
       <span className="text-slate-600">—</span>
     );
 
+  const waiting = Math.max(0, games - wins - draws - losses);
+  const waitingNote = waiting > 0 ? (
+    <span className="text-[10px] text-slate-500">{waiting} maçın sonucu bekleniyor</span>
+  ) : null;
+
   if (layout === 'inline') {
     return (
       <div className="inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-xs">
         {wdl}
         {rate != null ? <span className="text-slate-600">·</span> : null}
         {pct}
+        {waitingNote}
       </div>
     );
   }
@@ -182,6 +191,7 @@ function RecordCell({
     <div className="flex flex-col items-center gap-0.5 text-xs">
       {wdl}
       {pct}
+      {waitingNote}
     </div>
   );
 }
@@ -947,7 +957,7 @@ export const ClubLeaderboard: React.FC<Props> = ({
                 <span className="text-indigo-400 font-bold">{e.games} maç</span>
               </div>
               <div className="mt-2 flex justify-center">
-                <RecordCell wins={e.wins} draws={e.draws} losses={e.losses} layout="stack" />
+                <RecordCell wins={e.wins} draws={e.draws} losses={e.losses} games={e.games} layout="stack" />
               </div>
             </div>
           ))}
@@ -1013,7 +1023,7 @@ export const ClubLeaderboard: React.FC<Props> = ({
                     <td data-label="Bulmaca" className="px-4 py-3 text-center font-black text-violet-400">{e.puzzles}</td>
                     <td data-label="Maç" className="px-4 py-3 text-center font-black text-indigo-400">{e.games}</td>
                     <td data-label="G/B/M · %" className="px-4 py-3 text-center text-xs">
-                      <RecordCell wins={e.wins} draws={e.draws} losses={e.losses} layout="inline" />
+                      <RecordCell wins={e.wins} draws={e.draws} losses={e.losses} games={e.games} layout="inline" />
                     </td>
                   </tr>
                 ))}

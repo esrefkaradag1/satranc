@@ -73,6 +73,7 @@ import { LichessOAuthConnect } from './student/LichessOAuthConnect';
 import LichessGameViewerModal from './LichessGameViewerModal';
 import { LiveTournamentGame } from './student/LiveTournamentGame';
 import { useArenaDirector } from '../hooks/useArenaDirector';
+import { isTournamentOpenToStudent } from '../lib/tournamentInvites';
 import { joinTournamentSelf, subscribeToStudentActiveGames, subscribeToTournamentGames, type TournamentGame } from '../lib/tournamentGames';
 import { LiveGamesGrid, type PlayerInfo } from './tournament/LiveGamesGrid';
 import { TournamentGameWatch } from './tournament/TournamentGameWatch';
@@ -133,6 +134,7 @@ import { fetchUkdFromTsf } from '../services/ukdService';
 import { fetchLichessDailyPuzzle } from '../services/lichessService';
 import StudentChessDuelloSummary from './student/StudentChessDuelloSummary';
 import ChessDuelloClanLeaderboard from './chessduello/ChessDuelloClanLeaderboard';
+import { memberPasswordProblem } from '../lib/memberPasswordRules.mjs';
 import { persistLeaderboardStatsFromActivity, persistLeaderboardStatsFromDays } from '../services/leaderboardService';
 import { fetchLichessOAuthProfile, fetchLichessOAuthStatus } from '../services/lichessOAuthClient';
 import { formatMidnightCountdown, homeworkDayKey } from '../lib/homeworkDayUtils';
@@ -200,26 +202,6 @@ function ageFromBirthDate(iso?: string): number | null {
   return age;
 }
 
-const PARENT_ESSENTIAL_NAV_IDS = new Set(['notifications', 'messages']);
-
-function mergeParentEssentialNavItems(categories: typeof STUDENT_NAV_CATEGORIES) {
-  const genelSource = STUDENT_NAV_CATEGORIES.find((c) => c.title === 'Genel');
-  if (!genelSource) return categories;
-  return categories.map((cat) => {
-    if (cat.title !== 'Genel') return cat;
-    const existingIds = new Set(cat.items.map((i) => i.id));
-    const toAdd = genelSource.items.filter((i) => PARENT_ESSENTIAL_NAV_IDS.has(i.id) && !existingIds.has(i.id));
-    if (toAdd.length === 0) return cat;
-    const merged = [...cat.items];
-    for (const item of toAdd) {
-      const msgIdx = merged.findIndex((i) => i.id === 'messages');
-      if (item.id === 'notifications' && msgIdx >= 0) merged.splice(msgIdx + 1, 0, item);
-      else merged.push(item);
-    }
-    return { ...cat, items: merged };
-  });
-}
-
 function parentDisplayNameFor(student: Student): string {
   return student.parentName?.trim() || student.fatherName?.trim() || student.motherName?.trim() || 'Veli';
 }
@@ -263,7 +245,7 @@ function rankTournamentParticipants(t: Tournament): TournamentRankRow[] {
   return rows;
 }
 
-type PanelTab = 'summary' | 'leaderboard' | 'chessduello' | 'schedule' | 'puzzles' | 'puzzle-practice' | 'study' | 'tournaments' | 'attendance' | 'profile' | 'live-lesson' | 'gallery' | 'payments' | 'dues' | 'analyses' | 'private-lesson' | 'ukd' | 'ukd-hesapla' | 'lichess' | 'chesscom' | 'messages' | 'notifications';
+type PanelTab = 'summary' | 'leaderboard' | 'chessduello' | 'schedule' | 'puzzles' | 'file-homework' | 'puzzle-practice' | 'study' | 'tournaments' | 'attendance' | 'profile' | 'live-lesson' | 'gallery' | 'payments' | 'dues' | 'analyses' | 'private-lesson' | 'ukd' | 'ukd-hesapla' | 'lichess' | 'chesscom' | 'messages' | 'notifications';
 
 
 const STUDENT_PANEL_REFRESH_TABS = new Set<PanelTab>(['summary', 'schedule', 'payments', 'dues', 'attendance', 'profile', 'analyses', 'private-lesson']);
@@ -295,6 +277,7 @@ const PANEL_TAB_TO_SLUG: Record<PanelTab, string> = {
   'private-lesson': 'ozel-ders',
   ukd: 'ukd',
   'ukd-hesapla': 'ukd-hesapla',
+  'file-homework': 'dosya-odevleri',
   lichess: 'lichess',
   chesscom: 'chesscom',
   messages: 'mesajlar',
@@ -393,7 +376,7 @@ interface StudentPanelProps {
 }
 
 const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs = 'parent' }) => {
-  const { students, attendanceRecords, transactions, scheduleEntries, lessons, homeworks, puzzles, gallery, tournaments, updateTournament, applyRemoteTournament, updateStudent, addActivityLog, addHomeworkAttempt, homeworkSubmissions, addHomeworkSubmission, refreshFromStorage, apiStudent, updateScheduleEntry, performanceAnalyses, coachAiReports, homeworkAttempts, initialDataLoaded, authPermissions, rolesLoaded, trainingGroups, scopedDisciplineBranches, scopedTrainingGroups, clubs, isStaffImpersonating } = useApp();
+  const { students, attendanceRecords, transactions, scheduleEntries, lessons, homeworks, puzzles, gallery, tournaments, updateTournament, applyRemoteTournament, updateStudent, addActivityLog, addHomeworkAttempt, homeworkSubmissions, addHomeworkSubmission, refreshFromStorage, apiStudent, updateScheduleEntry, performanceAnalyses, coachAiReports, homeworkAttempts, initialDataLoaded, authPermissions, rolesLoaded, trainingGroups, scopedDisciplineBranches, scopedTrainingGroups, clubs, isStaffImpersonating, showToast } = useApp();
   const initialPanel = typeof window !== 'undefined' ? parsePanelHash() : { tab: 'summary' as PanelTab, liveRoomId: null as string | null };
   const [activeTab, setActiveTabState] = useState<PanelTab>(initialPanel.tab);
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
@@ -699,7 +682,7 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
     const usedLessons = usage?.usedLessons ?? Math.max(0, Number(latest.startingUsedLessons ?? 0));
     const remainingLessons =
       usage?.remainingLessons ??
-      (totalLessons != null ? Math.max(0, totalLessons - usedLessons) : undefined);
+      (totalLessons != null ? totalLessons - usedLessons : undefined);
     return {
       packageName: String(latest.lessonPackageName ?? latest.description ?? 'Özel Ders Paketi').trim() || 'Özel Ders Paketi',
       branchOffice: String(latest.lessonBranchOffice ?? '').trim(),
@@ -762,7 +745,7 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
     return set;
   }, [studentTransactions]);
 
-  const calendarYear = new Date().getFullYear();
+  const [calendarYear, setCalendarYear] = useState(() => new Date().getFullYear());
   const duesByMonth = useMemo(() => {
     const map: Record<number, number> = {};
     for (let m = 1; m <= 12; m++) map[m] = 0;
@@ -842,31 +825,6 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
     }).length;
   }, [assignedStudies, studentId]);
 
-  const dashboardAlerts = useMemo((): StudentDashboardAlert[] => {
-    const items: StudentDashboardAlert[] = [];
-    if (pendingHomeworkCount > 0) {
-      items.push({
-        id: 'homework',
-        kind: 'training',
-        title: pendingHomeworkCount === 1 ? 'Antrenman / ödeviniz var' : `${pendingHomeworkCount} antrenman / ödeviniz var`,
-        detail: 'Tamamlanmamış ödevlerinize göz atın',
-        tab: 'puzzles',
-      });
-    }
-    if (pendingStudyCount > 0) {
-      items.push({
-        id: 'study',
-        kind: 'study',
-        title: pendingStudyCount === 1 ? 'Çalışmanız var' : `${pendingStudyCount} çalışmanız var`,
-        detail: assignedStudies[0]?.title
-          ? `Örn: ${assignedStudies[0].title}`
-          : 'Öğretmenin paylaştığı çalışmalara girin',
-        tab: 'study',
-      });
-    }
-    return items;
-  }, [pendingHomeworkCount, pendingStudyCount, assignedStudies]);
-
   const studentAnalyses = useMemo(() => {
     return performanceAnalyses.filter((a) => a.studentId === studentId).sort((a, b) => b.analysisDate.localeCompare(a.analysisDate));
   }, [performanceAnalyses, studentId]);
@@ -893,13 +851,45 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
     if (!student) return [];
     return tournaments
       .filter((t) => !(t.participantIds ?? []).includes(studentId))
-      .filter((t) => (t.isGlobal
-        // Genel turnuva: yalnızca kulübü katılmayı seçmişse
-        ? !!student.clubId && (t.participatingClubIds ?? []).includes(student.clubId)
-        : (!t.branch || t.branch === student.branch)))
+      .filter((t) => isTournamentOpenToStudent(t, student, studentClubDisplay?.name))
       .filter((t) => getTournamentLifecycle(t) !== 'finished') // henüz bitmemiş
       .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime());
-  }, [tournaments, student, studentId]);
+  }, [tournaments, student, studentId, studentClubDisplay]);
+
+  const dashboardAlerts = useMemo((): StudentDashboardAlert[] => {
+    const items: StudentDashboardAlert[] = [];
+    if (pendingHomeworkCount > 0) {
+      items.push({
+        id: 'homework',
+        kind: 'training',
+        title: pendingHomeworkCount === 1 ? 'Antrenman / ödeviniz var' : `${pendingHomeworkCount} antrenman / ödeviniz var`,
+        detail: 'Tamamlanmamış ödevlerinize göz atın',
+        tab: 'puzzles',
+      });
+    }
+    if (pendingStudyCount > 0) {
+      items.push({
+        id: 'study',
+        kind: 'study',
+        title: pendingStudyCount === 1 ? 'Çalışmanız var' : `${pendingStudyCount} çalışmanız var`,
+        detail: assignedStudies[0]?.title
+          ? `Örn: ${assignedStudies[0].title}`
+          : 'Öğretmenin paylaştığı çalışmalara girin',
+        tab: 'study',
+      });
+    }
+    if (joinableTournaments.length > 0) {
+      const next = joinableTournaments[0];
+      items.push({
+        id: 'tournament',
+        kind: 'study',
+        title: joinableTournaments.length === 1 ? 'Yeni turnuva var' : `Katılabileceğiniz ${joinableTournaments.length} turnuva var`,
+        detail: `${next.name} · ${new Date(next.startAt).toLocaleString('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}`,
+        tab: 'tournaments',
+      });
+    }
+    return items;
+  }, [pendingHomeworkCount, pendingStudyCount, assignedStudies, joinableTournaments]);
 
   // Antrenör ekranı açık olmasa da turnuva akar: öğrencinin paneli de arena yöneticisine adaydır
   // (eşleştirme, sonuç işleme, süre bitişi). Aynı anda yalnızca biri çalışır (DB kirası).
@@ -912,11 +902,15 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
     if (ok) {
       const target = tournaments.find((t) => t.id === tournamentId);
       if (target) {
-        updateTournament(tournamentId, { participantIds: [...(target.participantIds ?? []), studentId] });
+        // Kayıt sunucuda atomik yapıldı; buradan bir daha yazmak aynı anda katılan başka öğrenciyi silebilir.
+        applyRemoteTournament({ ...target, participantIds: [...new Set([...(target.participantIds ?? []), studentId])] });
       }
+      showToast('Turnuvaya katıldınız.', 'success');
+    } else {
+      showToast('Turnuvaya katılım kaydedilemedi, tekrar deneyin.', 'error');
     }
     setJoiningTournamentId(null);
-  }, [studentId, tournaments, updateTournament]);
+  }, [studentId, tournaments, applyRemoteTournament, showToast]);
 
   // Eşleştirme bulununca (Arena) öğrencinin önüne canlı maç gelir — lichess Arena'daki gibi.
   const [activeLiveGame, setActiveLiveGame] = useState<TournamentGame | null>(null);
@@ -988,22 +982,13 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
 
   const effectivePanelPermissions = useMemo(() => {
     const allowed = new Set(panelPermissions);
-    if (viewAs === 'student') {
-      allowed.add('puzzle-practice');
-      allowed.add('chessduello');
-    }
-    if (viewAs === 'parent' && allowed.has('dues') && !allowed.has('payments')) {
-      allowed.add('payments');
-    }
     if (viewAs === 'parent') {
-      // Veli: "Bulmaca Çöz" kaldırıldı; Lichess/Chess.com Performans altında performans analiziyle birlikte görünür
-      allowed.delete('puzzle-practice');
+      // Lichess/Chess.com Performans altında performans analiziyle birlikte görünür
       if (allowed.has('analyses')) {
         allowed.add('lichess');
         allowed.add('chesscom');
       }
     }
-    allowed.add('ukd-hesapla');
     return allowed;
   }, [panelPermissions, viewAs]);
 
@@ -1040,7 +1025,6 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
             }),
         }))
         .filter((cat) => cat.items.length > 0);
-      filtered = mergeParentEssentialNavItems(filtered);
     }
     return filtered;
   }, [viewAs, effectivePanelPermissions, studentPrivateLessonSummary, privateLessonTransactions.length]);
@@ -1078,7 +1062,7 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
   }, [activeTab, joinedTournaments, selectedTournamentId]);
 
   useEffect(() => {
-    if (!isServerMode() && activeTab === 'puzzles') refreshFromStorage();
+    if (!isServerMode() && (activeTab === 'puzzles' || activeTab === 'file-homework')) refreshFromStorage();
   }, [refreshFromStorage, activeTab, isServerMode]);
 
   useEffect(() => {
@@ -1401,7 +1385,7 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
 
   useEffect(() => {
     // Bulmaca Çöz sekmesi de antrenörün verdiği bulmaca ödevlerini gösterir
-    if (activeTab !== 'puzzles' && activeTab !== 'puzzle-practice') return;
+    if (activeTab !== 'puzzles' && activeTab !== 'puzzle-practice' && activeTab !== 'file-homework') return;
     refreshStudentHomeworks();
   }, [activeTab, refreshStudentHomeworks]);
 
@@ -1464,7 +1448,7 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
 
   useEffect(() => {
     if (!student?.id || !platformStatsFetched || loadingExternalGameCount) return;
-    if (activeTab !== 'puzzles' && activeTab !== 'summary') return;
+    if (activeTab !== 'puzzles' && activeTab !== 'file-homework' && activeTab !== 'summary') return;
     const wasDone = trainingNotifyDonePrevRef.current;
     trainingNotifyDonePrevRef.current = todayPlatformTrainingDone;
     if (!todayPlatformTrainingDone || wasDone) return;
@@ -1574,7 +1558,7 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
           icon: <KeyRound className="w-5 h-5" />,
           onClick: () => {
             setLoginPhone(student.parentPhone || '');
-            setLoginPin(student.parentPin || '');
+            setLoginPin('');
             setShowLoginInfoModal(true);
           },
         },
@@ -1598,11 +1582,14 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
           icon: <KeyRound className="w-5 h-5" />,
           onClick: () => {
             setLoginPhone(student.parentPhone || '');
-            setLoginPin(student.parentPin || '');
+            setLoginPin('');
             setShowLoginInfoModal(true);
           },
         },
       ];
+  const visibleAccountMenuItems = studentAccountMenuItems.filter(
+    (item) => item.id === 'account' || effectivePanelPermissions.has(item.id),
+  );
 
   const veliAdi = parentDisplayNameFor(student);
   const embedApp = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('embed') === 'app';
@@ -1628,7 +1615,7 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
           subtitle: viewAs === 'student' ? 'Öğrenci hesabı' : `Çocuk: ${student.name}`,
           photoUrl: viewAs === 'student' ? student.photoUrl : undefined,
           initials: viewAs === 'student' ? initials(student.name) : initials(veliAdi),
-          menuItems: studentAccountMenuItems,
+          menuItems: visibleAccountMenuItems,
         }}
         mobileOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -1685,14 +1672,14 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
               subtitle={viewAs === 'student' ? 'Öğrenci hesabı' : `Çocuk: ${student.name}`}
               photoUrl={viewAs === 'student' ? student.photoUrl : undefined}
               initials={viewAs === 'student' ? initials(student.name) : initials(veliAdi)}
-              items={studentAccountMenuItems}
+              items={visibleAccountMenuItems}
               onLogout={handleLogout}
               logoutLabel={isStaffImpersonating ? 'Listeye dön' : 'Çıkış Yap'}
               accent="indigo"
               showIdentity={false}
               avatarClassName="w-10 h-10 sm:w-11 sm:h-11 rounded-xl"
             />
-            {viewAs === 'parent' ? (
+            {viewAs === 'parent' && effectivePanelPermissions.has('notifications') ? (
               <button
                 type="button"
                 onClick={() => setActiveTab('notifications')}
@@ -1732,7 +1719,7 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
             onTabChange={(tab) => setActiveTab(tab as PanelTab)}
             onOpenLoginInfo={() => {
               setLoginPhone(student.parentPhone || '');
-              setLoginPin(student.parentPin || '');
+              setLoginPin('');
               setShowLoginInfoModal(true);
             }}
             formatDateTR={formatDateTR}
@@ -1877,10 +1864,11 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
           </div>
         )}
 
-        {activeTab === 'puzzles' && student && (
+        {(activeTab === 'puzzles' || activeTab === 'file-homework') && student && (
           <div className="animate-in fade-in duration-300">
             <StudentHomeworkPanel
-              mode={viewAs === 'parent' ? 'all' : 'training'}
+              key={activeTab}
+              mode={activeTab === 'file-homework' ? 'files' : viewAs === 'parent' ? 'all' : 'training'}
               student={student}
               viewAs={viewAs}
               assignedHomeworks={assignedHomeworks}
@@ -2826,6 +2814,7 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
             <StudentDuesCalendar
               student={student}
               calendarYear={calendarYear}
+              onYearChange={setCalendarYear}
               duesByMonth={duesByMonth}
               trainingGroups={trainingGroupsForDues}
               disciplineBranches={scopedDisciplineBranches}
@@ -2987,13 +2976,13 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
                   <dd className="text-white font-medium font-mono">{student.parentPhone ? formatPhone(student.parentPhone) : '—'}</dd>
                 </div>
                 <div className="flex justify-between gap-4 py-2 border-b border-slate-700/30 items-center">
-                  <dt className="text-slate-500 font-medium">PIN (opsiyonel)</dt>
-                  <dd className="text-white font-medium">{student.parentPin ? '•••• Tanımlı' : 'Tanımlı değil'}</dd>
+                  <dt className="text-slate-500 font-medium">Veli şifresi</dt>
+                  <dd className="text-white font-medium">{student.parentPin ? '•••• Tanımlı' : 'Belirlenmedi'}</dd>
                 </div>
               </dl>
               <button
                 type="button"
-                onClick={() => { setLoginPhone(student.parentPhone || ''); setLoginPin(student.parentPin || ''); setShowLoginInfoModal(true); }}
+                onClick={() => { setLoginPhone(student.parentPhone || ''); setLoginPin(''); setShowLoginInfoModal(true); }}
                 className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-600 text-white font-bold text-sm transition-colors"
               >
                 <User className="w-4 h-4" /> Giriş bilgilerini güncelle
@@ -3070,16 +3059,29 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ studentId, onLogout, viewAs
                 <label className="block text-xs font-bold text-slate-400 mb-1.5">Veli telefonu</label>
                 <input type="text" value={loginPhone} onChange={(e) => setLoginPhone(e.target.value)} className="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-600 text-white text-sm" placeholder="5XX XXX XX XX" />
               </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-400 mb-1.5">PIN (opsiyonel)</label>
-                <input type="password" value={loginPin} onChange={(e) => setLoginPin(e.target.value)} className="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-600 text-white text-sm" placeholder="••••" />
-              </div>
+              {viewAs === 'parent' ? (
+                <div>
+                  <label className="block text-xs font-bold text-slate-400 mb-1.5">Yeni veli şifresi</label>
+                  <input type="password" value={loginPin} onChange={(e) => setLoginPin(e.target.value)} autoComplete="new-password" className="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-600 text-white text-sm" placeholder="Değiştirmek istemiyorsanız boş bırakın" />
+                </div>
+              ) : null}
               <div className="flex gap-3 pt-2">
                 <button type="button" onClick={() => setShowLoginInfoModal(false)} className="flex-1 py-2.5 rounded-xl border border-slate-600 text-slate-300 hover:bg-slate-700 font-bold text-sm">İptal</button>
                 <button
                   type="button"
                   onClick={() => {
-                    updateStudent(student.id, { parentPhone: loginPhone.trim() || student.parentPhone, parentPin: loginPin.trim() || undefined });
+                    const nextPin = viewAs === 'parent' ? loginPin.trim() : '';
+                    if (nextPin) {
+                      const problem = memberPasswordProblem(nextPin, [loginPhone, student.parentPhone, student.fatherPhone, student.motherPhone]);
+                      if (problem) {
+                        showToast(problem, 'warning');
+                        return;
+                      }
+                    }
+                    updateStudent(student.id, {
+                      parentPhone: loginPhone.trim() || student.parentPhone,
+                      ...(nextPin ? { parentPin: nextPin } : {}),
+                    });
                     addActivityLog({ user: 'Veli (Panel)', action: 'Giriş bilgileri güncellendi', target: student.name, type: 'info' });
                     setShowLoginInfoModal(false);
                   }}

@@ -2,6 +2,7 @@ import { getServiceSupabase, isSupabaseBackend, supabase } from '../services/sup
 import type { LeaderboardPeriod } from './leaderboardUtils';
 import {
   type CachedStudentPeriodStats,
+  dropStaleGameCount,
   mergePeriodStatsMax,
 } from './leaderboardPeriodCache';
 import { emptyGameResultsByMode, type GameResultsByMode } from './leaderboardPointSettings';
@@ -41,7 +42,7 @@ function countVersionFromModeJson(raw: unknown): { countVersion?: number } {
 }
 
 function rowToStats(row: Record<string, unknown>): CachedStudentPeriodStats {
-  return {
+  return dropStaleGameCount({
     puzzles: Math.max(0, Number(row.puzzles) || 0),
     puzzleWrong: Math.max(0, Number(row.puzzle_wrong) || 0),
     games: Math.max(0, Number(row.games) || 0),
@@ -52,7 +53,7 @@ function rowToStats(row: Record<string, unknown>): CachedStudentPeriodStats {
     gameResultsByMode: asModeMap(row.game_results_by_mode),
     ...(countVersionFromModeJson(row.game_results_by_mode)),
     cachedAt: Date.parse(String(row.fetched_at ?? row.updated_at ?? '')) || Date.now(),
-  };
+  });
 }
 
 export function isRemotePeriodStatsFresh(cachedAt: number, now = Date.now()): boolean {

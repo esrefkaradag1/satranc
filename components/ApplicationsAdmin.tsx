@@ -177,10 +177,14 @@ const ApplicationsAdmin: React.FC<ApplicationsAdminProps> = ({ clubId, clubName,
       const r = await sendWhatsAppMessage({
         phone: trimmed,
         message: applicationShareMessage,
-        openManualFallback: false,
+        // Otomatik gönderim kapalıysa mesaj hazır hâlde WhatsApp'ta açılır
+        openManualFallback: true,
       });
       if (r.ok && r.mode === 'api') {
         showToast('Başvuru linki WhatsApp ile gönderildi.', 'success');
+        setShareOpen(false);
+      } else if (r.ok) {
+        showToast('WhatsApp açıldı; hazır mesajı oradan gönderin.', 'info');
         setShareOpen(false);
       } else {
         showToast(r.error || 'Gönderilemedi. WhatsApp Yönetimi → API Key, reg_id ve otomatik gönderim.', 'error');

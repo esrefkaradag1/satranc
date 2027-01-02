@@ -205,6 +205,7 @@ const ChessDuelloPanel: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [apiKey, setApiKey] = useState('');
+  const [editingKey, setEditingKey] = useState(false);
   const [tab, setTab] = useState<'members' | 'tournaments'>('members');
   const [selectedMember, setSelectedMember] = useState<ChessDuelloMember | null>(null);
   const [selectedTournament, setSelectedTournament] = useState<ChessDuelloTournament | null>(null);
@@ -260,6 +261,7 @@ const ChessDuelloPanel: React.FC = () => {
     try {
       const saved = await chessduelloSaveKey(activeClubId, apiKey.trim());
       setApiKey('');
+      setEditingKey(false);
       setStatus(saved);
       showToast('ChessDuello anahtarı kaydedildi.', 'success');
       await refresh();
@@ -413,10 +415,22 @@ const ChessDuelloPanel: React.FC = () => {
       ) : null}
 
       <section className="rounded-2xl border border-white/[0.06] bg-slate-900/40 p-4 sm:p-5 space-y-4">
-        <h2 className="text-xs font-black uppercase tracking-widest text-slate-300 flex items-center gap-2">
-          <KeyRound className="w-4 h-4" />
-          Coach API anahtarı
-        </h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-bold text-white flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-violet-300" />
+            Coach API anahtarı
+          </h2>
+          {status?.configured ? (
+            <button
+              type="button"
+              onClick={() => { setEditingKey((v) => !v); setApiKey(''); }}
+              aria-expanded={editingKey}
+              className="shrink-0 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 text-xs font-bold"
+            >
+              {editingKey ? 'Vazgeç' : 'Anahtarı değiştir'}
+            </button>
+          ) : null}
+        </div>
         {status?.configured ? (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span className="inline-flex items-center gap-1.5 text-emerald-300 font-bold">
@@ -427,7 +441,7 @@ const ChessDuelloPanel: React.FC = () => {
               {status.source === 'env' ? 'Sunucu ortam değişkeni' : 'Kulüp kaydı'}
               {status.clanName ? ` · ${status.clanName}` : ''}
             </span>
-            {status.source === 'club' ? (
+            {editingKey && status.source === 'club' ? (
               <button
                 type="button"
                 onClick={() => void clearKey()}
@@ -443,6 +457,7 @@ const ChessDuelloPanel: React.FC = () => {
             dash.chessduello.com → Coach API anahtarını alın. Buraya yapıştırın; anahtar yalnızca sunucuda saklanır.
           </p>
         )}
+        {status && (!status.configured || editingKey) ? (
         <div className="flex flex-col sm:flex-row gap-2">
           <input
             type="password"
@@ -461,6 +476,7 @@ const ChessDuelloPanel: React.FC = () => {
             {busy ? 'Kaydediliyor…' : 'Kaydet ve dene'}
           </button>
         </div>
+        ) : null}
         {error ? (
           <p className="text-sm text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2">{error}</p>
         ) : null}

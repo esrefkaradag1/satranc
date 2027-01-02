@@ -1,5 +1,6 @@
 import type { Student } from '../types';
 import { allStudentPhones } from './studentParentAuth';
+import { hasPersonalPassword } from './memberPasswordRules.mjs';
 
 export function studentHasParentRecord(student: Student): boolean {
   return Boolean(
@@ -13,9 +14,15 @@ export function studentHasParentRecord(student: Student): boolean {
   );
 }
 
+/** Ad girilmeden açılan eski kayıtlarda ad yerine "Veli" yazılmış; bu gerçek bir ad değildir. */
+function realParentName(name: string | undefined): string {
+  const text = name?.trim() ?? '';
+  return text.toLocaleLowerCase('tr-TR') === 'veli' ? '' : text;
+}
+
 export function parentDisplayNames(student: Student): { father: string; mother: string; summary: string } {
-  const father = student.fatherName?.trim() || student.parentName?.trim() || '';
-  const mother = student.motherName?.trim() || '';
+  const father = realParentName(student.fatherName) || realParentName(student.parentName);
+  const mother = realParentName(student.motherName);
   const summary = [father, mother].filter(Boolean).join(' · ') || '—';
   return { father: father || '—', mother: mother || '—', summary };
 }
@@ -38,10 +45,10 @@ export function parentPhonesSummary(student: Student): { father: string; mother:
   };
 }
 
-/** Veli paneli PIN: kayıtlı PIN, yoksa telefonun son 4 hanesi */
+/** Veli şifresi; belirlenmemişse (fallback) ilk girişi başlatan telefon son 4 hanesi */
 export function parentLoginSecret(student: Student): { pin: string; fallback: boolean } {
   const pin = student.parentPin?.trim() || '';
-  if (pin) return { pin, fallback: false };
+  if (hasPersonalPassword(pin, allStudentPhones(student))) return { pin, fallback: false };
   for (const tel of allStudentPhones(student)) {
     const digits = tel.replace(/\D/g, '');
     if (digits.length >= 4) return { pin: digits.slice(-4), fallback: true };

@@ -74,7 +74,13 @@ export const ParentAccessTable: React.FC<Props> = ({
                 </button>
                 <div className="min-w-0 flex-1">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-violet-300/80">Veli</p>
-                  <p className="font-bold text-white text-sm truncate">{names.summary}</p>
+                  {names.summary === '—' ? (
+                    <button type="button" onClick={() => onViewDetail?.(student.id)} className="text-left text-sm font-medium text-amber-200 hover:text-amber-100">
+                      Veli adı girilmemiş <span className="underline underline-offset-2">Ekle</span>
+                    </button>
+                  ) : (
+                    <p className="font-bold text-white text-sm truncate">{names.summary}</p>
+                  )}
                   <p className="text-[11px] text-slate-400 truncate mt-0.5">Çocuk: {student.name}</p>
                 </div>
               </div>
@@ -88,11 +94,11 @@ export const ParentAccessTable: React.FC<Props> = ({
                   <p className="font-mono text-slate-200 mt-0.5">{phones.mother}</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-slate-500 uppercase font-bold">Veli PIN</p>
+                  <p className="text-[10px] text-slate-500 uppercase font-bold">Veli şifresi</p>
                   <p className="mt-0.5">
                     <SecretText value={parentSecret.pin} show={showSecrets} />
                     {parentSecret.fallback && parentSecret.pin ? (
-                      <span className="ml-1 text-[10px] text-slate-500">son 4</span>
+                      <span className="block text-[10px] text-slate-500">ilk giriş, şifre belirlenmedi</span>
                     ) : null}
                   </p>
                 </div>
@@ -130,7 +136,7 @@ export const ParentAccessTable: React.FC<Props> = ({
               <th className="px-2.5 py-2.5 text-[10px] font-black text-slate-500 uppercase tracking-widest">Veli</th>
               <th className="px-2.5 py-2.5 text-[10px] font-black text-slate-500 uppercase tracking-widest">Çocuk</th>
               <th className="px-2.5 py-2.5 text-[10px] font-black text-slate-500 uppercase tracking-widest">Telefon</th>
-              <th className="px-2.5 py-2.5 text-[10px] font-black text-slate-500 uppercase tracking-widest">Veli PIN</th>
+              <th className="px-2.5 py-2.5 text-[10px] font-black text-slate-500 uppercase tracking-widest">Veli şifresi</th>
               <th className="px-2.5 py-2.5 text-[10px] font-black text-slate-500 uppercase tracking-widest">Öğrenci şifre</th>
               <th className="px-2.5 py-2.5 text-[10px] font-black text-slate-500 uppercase tracking-widest text-right">Gizli giriş</th>
             </tr>
@@ -144,8 +150,14 @@ export const ParentAccessTable: React.FC<Props> = ({
                 <tr key={student.id} className="hover:bg-white/[0.025] transition-colors">
                   <td className="px-2 py-2.5 text-xs font-medium text-slate-500 tabular-nums">{pageStartIndex + index}</td>
                   <td className="px-2.5 py-2.5 min-w-[10rem]">
-                    <p className="font-bold text-white text-sm truncate">{names.father !== '—' ? names.father : names.summary}</p>
-                    {names.mother !== '—' ? (
+                    {names.summary === '—' ? (
+                    <button type="button" onClick={() => onViewDetail?.(student.id)} className="text-left text-sm font-medium text-amber-200 hover:text-amber-100">
+                      Veli adı girilmemiş <span className="underline underline-offset-2">Ekle</span>
+                    </button>
+                    ) : (
+                      <p className="font-bold text-white text-sm truncate">{names.father !== '—' ? names.father : names.mother}</p>
+                    )}
+                    {names.father !== '—' && names.mother !== '—' ? (
                       <p className="text-[11px] text-slate-400 truncate mt-0.5">{names.mother}</p>
                     ) : null}
                   </td>
@@ -168,7 +180,7 @@ export const ParentAccessTable: React.FC<Props> = ({
                   <td className="px-2.5 py-2.5">
                     <SecretText value={parentSecret.pin} show={showSecrets} />
                     {parentSecret.fallback && parentSecret.pin ? (
-                      <p className="text-[10px] text-slate-500 mt-0.5">telefon son 4</p>
+                      <p className="text-[10px] text-slate-500 mt-0.5">ilk giriş, şifre belirlenmedi</p>
                     ) : null}
                   </td>
                   <td className="px-2.5 py-2.5">

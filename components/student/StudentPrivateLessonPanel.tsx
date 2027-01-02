@@ -143,7 +143,7 @@ export const StudentPrivateLessonPanel: React.FC<Props> = ({
                 {summary.remainingLessons ?? '—'}
               </p>
               {lowBalance ? (
-                <p className="text-[10px] text-rose-300/90 mt-1 font-medium">Paket tükenmek üzere</p>
+                <p className="text-[10px] text-rose-300/90 mt-1 font-medium">{(remaining ?? 0) < 0 ? 'Paket aşıldı; yeni pakette düşülür' : remaining === 0 ? 'Paket bitti' : 'Paket tükenmek üzere'}</p>
               ) : null}
             </div>
             <div className="rounded-xl bg-sky-500/10 border border-sky-500/25 p-4">

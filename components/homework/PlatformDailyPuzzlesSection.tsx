@@ -1099,7 +1099,7 @@ export const PlatformDailyPuzzlesSection: React.FC<Props> = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [lichessLoadError, setLichessLoadError] = useState<string | null>(null);
   const [viewerAttempt, setViewerAttempt] = useState<ChessComPuzzleAttempt | null>(null);
-  const [platformFilter, setPlatformFilter] = useState<'all' | 'chesscom' | 'lichess'>('all');
+  const [platformFilter, setPlatformFilter] = useState<'all' | 'chesscom' | 'lichess' | 'chessduello'>('all');
   const [chessComGamesTimeSec, setChessComGamesTimeSec] = useState(0);
   const [lichessGamesTimeSec, setLichessGamesTimeSec] = useState(0);
 
@@ -1241,9 +1241,20 @@ export const PlatformDailyPuzzlesSection: React.FC<Props> = ({
     void loadLichess();
   }, [loadLichess]);
 
-  const showChessCom = platformFilter !== 'lichess';
-  const showLichess = platformFilter !== 'chesscom';
-  const canFilterPlatforms = Boolean(lichessUsername) && Boolean(chessComUsername);
+  const showChessCom = platformFilter === 'all' || platformFilter === 'chesscom';
+  const showLichess = platformFilter === 'all' || platformFilter === 'lichess';
+  const showChessDuello = platformFilter === 'all' || platformFilter === 'chessduello';
+  const duelloPuzzles = platformStats?.chessDuelloPuzzles ?? 0;
+  const duelloPassed = platformStats?.chessDuelloPuzzlePassed ?? 0;
+  const duelloFailed = platformStats?.chessDuelloPuzzleFailed ?? 0;
+  const hasDuello = Boolean(student.chessDuelloMemberId?.trim()) || duelloPuzzles > 0;
+  const platformTabs = ([
+    { key: 'all', label: 'Tümü', show: true },
+    { key: 'chesscom', label: 'Chess.com', show: Boolean(chessComUsername) },
+    { key: 'lichess', label: 'Lichess', show: Boolean(lichessUsername) },
+    { key: 'chessduello', label: 'ChessDuello', show: hasDuello },
+  ] as const).filter((t) => t.show);
+  const canFilterPlatforms = platformTabs.length > 2;
 
   // Lichess bulmaca detayları yalnızca OAuth ile gelir; OAuth yoksa en azından
   // günlük sayıları (doğru/yanlış) özet kartında göster — Chess.com kartları olsa bile gizleme.
@@ -1302,10 +1313,10 @@ export const PlatformDailyPuzzlesSection: React.FC<Props> = ({
     onGoalActivityChange,
   ]);
 
-  if (!lichessUsername && !chessComUsername) {
+  if (!lichessUsername && !chessComUsername && !hasDuello) {
     return (
       <p className="text-center text-slate-500 py-8 text-sm">
-        Öğrencinin Lichess veya Chess.com kullanıcı adı tanımlı değil.
+        Öğrencinin Lichess, Chess.com veya ChessDuello kullanıcı adı tanımlı değil.
       </p>
     );
   }
@@ -1378,11 +1389,7 @@ export const PlatformDailyPuzzlesSection: React.FC<Props> = ({
 
       {canFilterPlatforms ? (
         <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#141b28] p-1">
-          {([
-            { key: 'all', label: 'Tümü' },
-            { key: 'chesscom', label: 'Chess.com' },
-            { key: 'lichess', label: 'Lichess' },
-          ] as const).map((tab) => {
+          {platformTabs.map((tab) => {
             const active = platformFilter === tab.key;
             return (
               <button
@@ -1395,6 +1402,8 @@ export const PlatformDailyPuzzlesSection: React.FC<Props> = ({
                       ? 'bg-[#81b64c] text-[#1a2010]'
                       : tab.key === 'chesscom'
                         ? 'bg-[#3d6e4e] text-white'
+                        : tab.key === 'chessduello'
+                          ? 'bg-violet-600 text-white'
                         : 'bg-indigo-500 text-white'
                     : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
                 }`}
@@ -1403,6 +1412,22 @@ export const PlatformDailyPuzzlesSection: React.FC<Props> = ({
               </button>
             );
           })}
+        </div>
+      ) : null}
+
+      {showChessDuello && hasDuello && (duelloPuzzles > 0 || platformFilter === 'chessduello') ? (
+        <div className="rounded-xl border border-violet-500/25 bg-violet-500/[0.08] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-bold text-white">ChessDuello</p>
+            <p className="text-xs text-slate-300 mt-0.5">
+              {duelloPuzzles > 0
+                ? `Bu gün ${duelloPuzzles} bulmaca: ${duelloPassed} doğru, ${duelloFailed} yanlış`
+                : 'Bu gün ChessDuello bulmacası görünmüyor (veri son 30 günü kapsar).'}
+            </p>
+          </div>
+          {duelloPuzzles > 0 ? (
+            <p className="text-2xl font-black tabular-nums text-violet-200">%{Math.round((duelloPassed / duelloPuzzles) * 100)}</p>
+          ) : null}
         </div>
       ) : null}
 
@@ -1553,7 +1578,7 @@ export const PlatformDailyPuzzlesSection: React.FC<Props> = ({
         onClose={() => setViewerAttempt(null)}
       />
 
-      {chessComUsername && !loading && goalPuzzleRows.length === 0 && effectivePuzzleTarget > 0 && !loadError && chessComPuzzles === 0 ? (
+      {showChessCom && chessComUsername && !loading && goalPuzzleRows.length === 0 && effectivePuzzleTarget > 0 && !loadError && chessComPuzzles === 0 ? (
         <p className="text-center text-xs text-slate-500">
           Chess.com&apos;da bu gün için kayıtlı bulmaca yok.
         </p>

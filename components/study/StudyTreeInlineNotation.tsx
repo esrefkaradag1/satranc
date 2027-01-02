@@ -6,6 +6,7 @@ import { variationStartMoveNumber } from '../../lib/studyNotationUtils';
 import { sideToMove } from '../../lib/studyUtils';
 import { formatMoveGlyphs, parseMoveGlyphs } from '../../lib/studyAnnotations';
 import { FigurineSan } from '../chess/FigurineSan';
+import { CommentMoveTag } from './CommentMoveTag';
 import { variationBranchRootId } from './StudyTreeTableNotation';
 import { nodeCommentText } from '../../lib/studySync/apply';
 
@@ -107,8 +108,9 @@ export const StudyTreeInlineNotation: React.FC<Props> = ({
           )}
         </button>
         {com ? (
-          <span className="text-slate-500 italic mx-0.5">
-            {'{'}{com}{'}'}
+          <span className="text-slate-400 italic mx-1">
+            <CommentMoveTag white={isWhiteTurn} moveNumber={moveNumber} />
+            {com}
           </span>
         ) : null}
       </React.Fragment>

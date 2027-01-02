@@ -9,6 +9,8 @@ import StudentPanel from './components/StudentPanel';
 import Login from './components/Login';
 import ChessBoard from './components/ChessBoard';
 import WorksheetPage from './components/worksheet/WorksheetPage';
+import UkdCalculatorPage from './components/ukd/UkdCalculatorPage';
+import ReportsPage from './components/reports/ReportsPage';
 import BranchGroupManagement from './components/BranchGroupManagement';
 import CorporateStructure from './components/CorporateStructure';
 import Finance from './components/Finance';
@@ -204,7 +206,7 @@ const AdminLayout: React.FC<{ onLogout?: () => void }> = ({ onLogout }) => {
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(() => readHash().studentId);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarDesktopExpanded, setSidebarDesktopExpanded] = useState(true);
-  const sidebarIconOnlyDefault = activeTab === 'lessons';
+  const sidebarIconOnlyDefault = activeTab === 'lessons' || activeTab === 'homework';
 
   const setActiveTab = useCallback((tab: string, studentId?: string | null) => {
     setActiveTabRaw(tab);
@@ -299,6 +301,10 @@ const AdminLayout: React.FC<{ onLogout?: () => void }> = ({ onLogout }) => {
         return <ChessDuelloPanel />;
       case 'analysis':
         return <Analysis />;
+      case 'ukd-hesapla':
+        return <UkdCalculatorPage />;
+      case 'reports':
+        return <ReportsPage />;
       case 'finance':
         return <Finance />;
       case 'inventory':
@@ -456,7 +462,7 @@ const CoachLayout: React.FC<{ onLogout?: () => void }> = ({ onLogout }) => {
   );
 
   const initial = readHash();
-  const defaultCoachTab = coachPermissions.has('dashboard') ? 'dashboard' : [...coachPermissions][0] || 'dashboard';
+  const defaultCoachTab = 'dashboard';
   const [activeTab, setActiveTabRaw] = useState(() => initial.tab);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(initial.studentId);
 
@@ -476,6 +482,7 @@ const CoachLayout: React.FC<{ onLogout?: () => void }> = ({ onLogout }) => {
       }
       const safe = isCoachTabAllowed(tab) ? tab : defaultCoachTab;
       setActiveTabRaw(safe);
+      if (safe !== tab) writeHash(safe, null); // izinsiz adres çubukta kalmasın
       if (studentId !== null) setSelectedStudentId(studentId);
     };
     window.addEventListener('hashchange', onHash);
@@ -510,17 +517,14 @@ const CoachLayout: React.FC<{ onLogout?: () => void }> = ({ onLogout }) => {
     switch (activeTab) {
       case 'dashboard':
         return <Dashboard />;
-      case 'corporate':
-        return <CorporateStructure />;
       case 'student-list':
       case 'students':
       case 'bulk-actions':
         return (
           <StudentList
-            onAddNew={() => {
-              setActiveTabRaw('student-add');
-              writeHash('student-add', null);
-            }}
+            onAddNew={
+              isCoachTabAllowed('student-add') ? () => setActiveTab('student-add', null) : undefined
+            }
             onViewDetail={(id) => {
               setSelectedStudentId(id);
               setActiveTabRaw('student-detail');
@@ -616,8 +620,12 @@ const CoachLayout: React.FC<{ onLogout?: () => void }> = ({ onLogout }) => {
         return <Curriculum />;
       case 'analysis':
         return <Analysis />;
+      case 'ukd-hesapla':
+        return <UkdCalculatorPage />;
+      case 'reports':
+        return <ReportsPage />;
       case 'finance':
-        return isCoachTabAllowed('finance') ? <Finance /> : <Dashboard />;
+        return <Finance />;
       case 'inventory':
         return <Inventory />;
       case 'gallery':
@@ -626,10 +634,6 @@ const CoachLayout: React.FC<{ onLogout?: () => void }> = ({ onLogout }) => {
         return <Messages />;
       case 'whatsapp':
         return <WhatsAppManagement />;
-      case 'security':
-        return <Security />;
-      case 'roles':
-        return <RoleManagement />;
       case 'profile':
         return <CoachProfilePage />;
       default:
@@ -640,7 +644,7 @@ const CoachLayout: React.FC<{ onLogout?: () => void }> = ({ onLogout }) => {
   const sidebarTab = coachSidebarTabFor(activeTab, coachPermissions);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarDesktopExpanded, setSidebarDesktopExpanded] = useState(true);
-  const sidebarIconOnlyDefault = activeTab === 'lessons';
+  const sidebarIconOnlyDefault = activeTab === 'lessons' || activeTab === 'homework';
   const coachAccountMenuItems: AccountDropdownItem[] = [
     {
       id: 'dashboard',
@@ -654,7 +658,7 @@ const CoachLayout: React.FC<{ onLogout?: () => void }> = ({ onLogout }) => {
       icon: <User className="w-5 h-5" />,
       onClick: () => setActiveTab('profile', null),
     },
-  ];
+  ].filter((item) => isCoachTabAllowed(item.id));
 
   return (
     <div className={`flex min-h-screen transition-colors duration-500 dark bg-[#020617] text-slate-100 min-w-0 app-ui-scale${

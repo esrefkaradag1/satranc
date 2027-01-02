@@ -9,6 +9,8 @@ import {
   Trophy,
   GraduationCap,
 } from 'lucide-react';
+import type { MemberLoginResult } from '../types';
+import { MIN_MEMBER_PASSWORD_LENGTH, memberPasswordProblem } from '../lib/memberPasswordRules.mjs';
 import { useApp } from '../AppContext';
 import { isServerMode } from '../apiConfig';
 import { apiParentLogin } from '../services/backendApi';
@@ -38,7 +40,7 @@ const TAB_ICON: Record<PublicTab, React.ComponentType<{ className?: string }>> =
 const TAB_HELP: Partial<Record<PublicTab, { title: string; lines: string[] }>> = {
   parent: {
     title: 'Veli girişi',
-    lines: ['Kullanıcı: öğrenci no veya veli telefonu', 'Şifre: size iletilen veli şifresi'],
+    lines: ['Kullanıcı: öğrenci no veya veli telefonu', 'İlk giriş: telefonunuzun son 4 hanesini yazın, ardından kendi şifrenizi belirleyin'],
   },
   student: {
     title: 'Öğrenci girişi',
@@ -149,8 +151,14 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
   const [parentLoading, setParentLoading] = useState(false);
   const [studentLoading, setStudentLoading] = useState(false);
   const [clubLoading, setClubLoading] = useState(false);
+  const [setup, setSetup] = useState<{ role: 'parent' | 'student'; identifier: string; pin: string } | null>(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [newPasswordAgain, setNewPasswordAgain] = useState('');
+  const [setupError, setSetupError] = useState('');
+  const [setupLoading, setSetupLoading] = useState(false);
 
   const clearErrors = () => {
+    setSetup(null);
     setAdminError('');
     setCoachError('');
     setClubError('');
@@ -205,6 +213,42 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
     }
   };
 
+  /** İlk giriş: bilgi doğru ama hesapta kişisel şifre yok → panel açılmadan önce şifre belirlenir. */
+  const startPasswordSetup = (role: 'parent' | 'student', identifier: string, pin: string) => {
+    setSetup({ role, identifier, pin });
+    setNewPassword('');
+    setNewPasswordAgain('');
+    setSetupError('');
+  };
+
+  const handleSetupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!setup) return;
+    const problem = memberPasswordProblem(newPassword, [setup.identifier]);
+    if (problem) {
+      setSetupError(problem);
+      return;
+    }
+    if (newPassword.trim() !== newPasswordAgain.trim()) {
+      setSetupError('İki şifre aynı değil. Tekrar yazın.');
+      return;
+    }
+    setSetupError('');
+    setSetupLoading(true);
+    try {
+      const login = setup.role === 'parent' ? loginParent : loginStudent;
+      const result = await login(setup.identifier, setup.pin, newPassword);
+      if (result === true) return;
+      setSetupError(result === 'inactive'
+        ? 'Hesabınız pasiftir. Sisteme giriş yapamazsınız.'
+        : 'Şifre kaydedilemedi. Geri dönüp tekrar giriş yapın.');
+    } catch (err) {
+      setSetupError(loginErrorText(err, 'Şifre kaydedilemedi.'));
+    } finally {
+      setSetupLoading(false);
+    }
+  };
+
   const handleParentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setParentError('');
@@ -228,7 +272,7 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
       } catch {
         /* ignore */
       }
-      let local: true | false | 'inactive';
+      let local: MemberLoginResult;
       try {
         local = await loginParent(parentIdOrPhone, parentPin);
       } catch (err) {
@@ -237,6 +281,11 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
         return;
       }
       if (local === true) return;
+      if (local === 'set-password') {
+        startPasswordSetup('parent', parentIdOrPhone, parentPin);
+        setParentLoading(false);
+        return;
+      }
       if (local === 'inactive') {
         setParentError('Hesabınız pasiftir. Sisteme giriş yapamazsınız.');
         setParentLoading(false);
@@ -250,11 +299,15 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
     try {
       const local = await loginParent(parentIdOrPhone, parentPin);
       if (local === true) return;
+      if (local === 'set-password') {
+        startPasswordSetup('parent', parentIdOrPhone, parentPin);
+        return;
+      }
       if (local === 'inactive') {
         setParentError('Hesabınız pasiftir. Sisteme giriş yapamazsınız.');
         return;
       }
-      setParentError('Öğrenci bulunamadı veya PIN hatalı.');
+      setParentError('Öğrenci bulunamadı veya şifre hatalı. Şifrenizi unuttuysanız kulübünüzden sıfırlamasını isteyin.');
     } catch (err) {
       setParentError(loginErrorText(err, 'Giriş yapılamadı.'));
     } finally {
@@ -286,7 +339,7 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
       } catch {
         /* ignore */
       }
-      let local: true | false | 'inactive';
+      let local: MemberLoginResult;
       try {
         local = await loginStudent(studentIdOrPhone, studentPin);
       } catch (err) {
@@ -295,6 +348,11 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
         return;
       }
       if (local === true) return;
+      if (local === 'set-password') {
+        startPasswordSetup('student', studentIdOrPhone, studentPin);
+        setStudentLoading(false);
+        return;
+      }
       if (local === 'inactive') {
         setStudentError('Hesabınız pasiftir. Sisteme giriş yapamazsınız.');
         setStudentLoading(false);
@@ -308,6 +366,10 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
     try {
       const local = await loginStudent(studentIdOrPhone, studentPin);
       if (local === true) return;
+      if (local === 'set-password') {
+        startPasswordSetup('student', studentIdOrPhone, studentPin);
+        return;
+      }
       if (local === 'inactive') {
         setStudentError('Hesabınız pasiftir. Sisteme giriş yapamazsınız.');
         return;
@@ -455,7 +517,7 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
               style={{ boxShadow: `0 24px 80px -20px ${theme.glow}, inset 0 1px 0 rgba(255,255,255,0.06)` }}
             >
               <div className="h-0.5 w-full transition-all duration-500" style={{ background: `linear-gradient(90deg, transparent, ${theme.accent}, transparent)` }} />
-              {!adminOnly && TAB_HELP[tab as PublicTab] ? (
+              {!adminOnly && !setup && TAB_HELP[tab as PublicTab] ? (
                 <div className="mx-6 sm:mx-8 mt-6 rounded-xl border border-white/10 bg-white/[0.05] px-4 py-3">
                   <p className="text-sm font-black text-white">{TAB_HELP[tab as PublicTab]!.title}</p>
                   {TAB_HELP[tab as PublicTab]!.lines.map((l) => (
@@ -464,7 +526,39 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
                 </div>
               ) : null}
 
-              {tab === 'parent' && (
+              {setup && (
+                <form onSubmit={handleSetupSubmit} className="p-6 sm:p-8 space-y-5">
+                  <div>
+                    <h3 className="text-lg font-black text-white">Şifrenizi belirleyin</h3>
+                    <p className="text-sm text-slate-300 mt-1 leading-snug">
+                      Bu hesabın henüz kişisel şifresi yok. Belirledikten sonra yalnızca bu şifreyle girilir,
+                      telefonun son 4 hanesi artık geçmez.
+                    </p>
+                  </div>
+                  <input type="text" name="username" value={setup.identifier} readOnly autoComplete="username" className="hidden" />
+                  <div>
+                    <label htmlFor="yeni-sifre" className={labelCls}>Yeni şifre</label>
+                    <div className={inputWrap}>
+                      <div className={iconSlot}><Lock className="w-4 h-4" /></div>
+                      <input id="yeni-sifre" type="password" autoFocus value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder={`En az ${MIN_MEMBER_PASSWORD_LENGTH} karakter`} className={inputInner} autoComplete="new-password" />
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="yeni-sifre-tekrar" className={labelCls}>Yeni şifre (tekrar)</label>
+                    <div className={inputWrap}>
+                      <div className={iconSlot}><Lock className="w-4 h-4" /></div>
+                      <input id="yeni-sifre-tekrar" type="password" value={newPasswordAgain} onChange={(e) => setNewPasswordAgain(e.target.value)} placeholder="Aynı şifreyi yazın" className={inputInner} autoComplete="new-password" />
+                    </div>
+                  </div>
+                  {setupError && <ErrorMsg msg={setupError} />}
+                  <SubmitBtn loading={setupLoading} label="Şifreyi kaydet ve gir" />
+                  <button type="button" onClick={() => setSetup(null)} className="w-full text-sm font-bold text-slate-400 hover:text-white transition-colors">
+                    Geri dön
+                  </button>
+                </form>
+              )}
+
+              {!setup && tab === 'parent' && (
                 <form onSubmit={handleParentSubmit} className="p-6 sm:p-8 space-y-5">
                   <div>
                     <label className={labelCls}>Öğrenci No veya Veli Telefonu</label>
@@ -485,7 +579,7 @@ const Login = ({ adminOnly = false, initialTab }: LoginProps) => {
                 </form>
               )}
 
-              {tab === 'student' && (
+              {!setup && tab === 'student' && (
                 <form onSubmit={handleStudentSubmit} className="p-6 sm:p-8 space-y-5">
                   <div>
                     <label className={labelCls}>Kullanıcı adı veya öğrenci no</label>

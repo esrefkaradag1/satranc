@@ -72,7 +72,7 @@ export interface Student {
   /** Öğrenci giriş şifresi */
   password?: string;
   photoUrl?: string;
-  /** Veli girişi için PIN (opsiyonel; yoksa veli telefon son 4 hane ile giriş yapılabilir) */
+  /** Veli şifresi. Boşsa veli ilk girişi telefonun son 4 hanesiyle başlatır ve şifresini belirler. */
   parentPin?: string;
   /** Antrenör ders günlüğü: tarih, konu, bilgi (link/not) */
   lessonLog?: StudentLessonLogEntry[];
@@ -151,6 +151,9 @@ export interface StudentLessonLogEntry {
 }
 
 /** Giriş yapan kullanıcı: admin, antrenör, veli, öğrenci veya kulüp */
+/** 'set-password': ilk giriş bilgisi doğru, panel açılmadan önce kişisel şifre belirlenmeli. */
+export type MemberLoginResult = true | false | 'inactive' | 'set-password';
+
 export type AuthUser =
   | { role: 'admin' }
   | { role: 'coach'; coachId?: string; branch?: string; clubId?: string; roleId?: string; coachName?: string }
@@ -705,6 +708,8 @@ export interface Tournament {
   isGlobal?: boolean;
   /** Genel turnuvaya katılmayı seçen kulüplerin id listesi */
   participatingClubIds?: string[];
+  /** Davet edilen gruplar; boşsa kulübün tüm öğrencileri katılabilir */
+  invitedGroups?: string[];
   participantIds?: string[];
   rounds?: TournamentRound[];
   standings?: Record<string, TournamentStanding>;
@@ -791,6 +796,9 @@ export type WhatsAppSystemTemplateKey =
   | 'training_completed'
   | 'training_partial'
   | 'training_incomplete'
+  | 'dues_reminder'
+  | 'dues_overdue'
+  | 'tournament_invite'
   | 'manual';
 
 /** Sistem + kullanıcı tanımlı özel şablon anahtarları */
@@ -844,7 +852,10 @@ export type WhatsAppAutoEvent =
   | 'lesson_absent'
   | 'training_completed'
   | 'training_partial'
-  | 'training_incomplete';
+  | 'training_incomplete'
+  | 'dues_reminder'
+  | 'dues_overdue'
+  | 'tournament_invite';
 
 export interface WhatsAppAutoRule {
   event: WhatsAppAutoEvent;

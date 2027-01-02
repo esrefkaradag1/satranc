@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Trash2, ArrowUpRight } from 'lucide-react';
 import type { StudyTree, NodeId } from '../../lib/studySync/types';
 import { pathToNode, nodeCommentText } from '../../lib/studySync/apply';
-import { variationStartMoveNumber } from '../../lib/studyNotationUtils';
+import { moveNumberAfterPly, plyDepthToNode, variationStartMoveNumber } from '../../lib/studyNotationUtils';
 import { sideToMove } from '../../lib/studyUtils';
 import { formatMoveGlyphs, parseMoveGlyphs } from '../../lib/studyAnnotations';
 import { FigurineSan } from '../chess/FigurineSan';
+import { CommentMoveTag } from './CommentMoveTag';
 import {
   StudyNotationContextMenu,
   STUDY_NOTATION_MOVE_CELL,
@@ -106,6 +107,9 @@ export const StudyTreeTableNotation: React.FC<Props> = ({
     const text = nodeCommentText(tree.nodes[nodeId]);
     if (!text) return null;
     const isActive = nodeId === activeNodeId;
+    const node = tree.nodes[nodeId];
+    const parentId = node?.parentId;
+    const parentFen = (parentId ? tree.nodes[parentId]?.fen : null) ?? startFen;
     return (
       <div
         key={`comment-${nodeId}`}
@@ -113,6 +117,13 @@ export const StudyTreeTableNotation: React.FC<Props> = ({
           isActive ? 'bg-slate-700/55 ring-1 ring-[#3692e7]/30' : 'bg-slate-800/45'
         } ${compact ? 'text-[11px]' : 'text-xs'}`}
       >
+        {node?.san && parentId ? (
+          <CommentMoveTag
+            white={sideToMove(parentFen) === 'white'}
+            moveNumber={moveNumberAfterPly(plyDepthToNode(tree, parentId), startMoveNumber, isBlackToMove)}
+            san={<FigurineSan san={node.san} figurine={figurineNotation} />}
+          />
+        ) : null}
         {text}
       </div>
     );

@@ -22,6 +22,8 @@ export function tournamentToDb(t: Tournament): Record<string, unknown> {
     team_battle: t.teamBattle ?? null,
     is_global: t.isGlobal ?? false,
     participating_club_ids: t.participatingClubIds ?? [],
+    // Sütun henüz eklenmemiş sunucularda davetsiz turnuvalar etkilenmesin
+    ...(t.invitedGroups?.length ? { invited_groups: t.invitedGroups } : {}),
   };
 }
 
@@ -53,6 +55,7 @@ export function tournamentPatchToDb(patch: Partial<Tournament>): Record<string, 
   if ('teamBattle' in patch) out.team_battle = patch.teamBattle ?? null;
   if ('isGlobal' in patch) out.is_global = patch.isGlobal ?? false;
   if ('participatingClubIds' in patch) out.participating_club_ids = patch.participatingClubIds ?? [];
+  if ('invitedGroups' in patch) out.invited_groups = patch.invitedGroups ?? [];
   return out;
 }
 
@@ -78,5 +81,6 @@ export function dbToTournament(row: Record<string, unknown>): Tournament {
     teamBattle: (r.team_battle && typeof r.team_battle === 'object') ? r.team_battle : undefined,
     isGlobal: r.is_global != null ? Boolean(r.is_global) : undefined,
     participatingClubIds: Array.isArray(r.participating_club_ids) ? r.participating_club_ids : undefined,
+    invitedGroups: Array.isArray(r.invited_groups) && r.invited_groups.length ? r.invited_groups.map(String) : undefined,
   };
 }

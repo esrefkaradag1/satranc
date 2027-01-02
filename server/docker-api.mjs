@@ -686,7 +686,7 @@ export async function dispatchApi(req, res, url) {
     }
     if (path === '/api/mobile-auth' && req.method === 'POST') {
       const body = await readJsonBody(req);
-      const result = await mobileAuthHandler(body, process.env);
+      const result = await mobileAuthHandler(body, process.env, { ip: clientIp(req) });
       sendJson(res, result.status, result.body);
       return true;
     }
@@ -798,6 +798,10 @@ if (isMain) {
       onNightly: async () => {
         const mod = await import('./generated/platform-day-sync.mjs');
         return mod.runPlatformDaySync(process.env);
+      },
+      onDues: async () => {
+        const mod = await import('./generated/dues-reminder.mjs');
+        return mod.runDuesReminders(process.env);
       },
     });
   });

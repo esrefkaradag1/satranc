@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Eye, Plus, Save, Trash2, RotateCcw, ExternalLink } from 'lucide-react';
-import type { MainSiteContent, MainSiteFeature, MainSiteStat } from '../../types';
+import type { MainSiteContent, MainSiteFeature } from '../../types';
 import {
   getMainSiteContent,
   saveMainSiteContent,
@@ -29,26 +29,6 @@ const MainSiteEditor: React.FC = () => {
 
   const patchSite = (partial: Partial<MainSiteContent>) => {
     setSite((prev) => ({ ...prev, ...partial }));
-    setDirty(true);
-  };
-
-  const patchFeature = (index: number, partial: Partial<MainSiteFeature>) => {
-    setSite((prev) => {
-      const features = [...(prev.features ?? [])];
-      while (features.length <= index) features.push({ title: '', body: '' });
-      features[index] = { ...features[index], ...partial };
-      return { ...prev, features };
-    });
-    setDirty(true);
-  };
-
-  const patchStat = (index: number, partial: Partial<MainSiteStat>) => {
-    setSite((prev) => {
-      const stats = [...(prev.stats ?? [])];
-      while (stats.length < 4) stats.push({ label: '', value: '' });
-      stats[index] = { ...stats[index], ...partial };
-      return { ...prev, stats };
-    });
     setDirty(true);
   };
 
@@ -122,34 +102,13 @@ const MainSiteEditor: React.FC = () => {
       </Section>
 
       <Section title="Hero">
-        <Field label="Üst etiket" value={site.heroEyebrow ?? ''} onChange={(v) => patchSite({ heroEyebrow: v })} />
         <Field label="Başlık" value={site.heroTitle ?? ''} onChange={(v) => patchSite({ heroTitle: v })} />
         <Area label="Alt metin" value={site.heroSubtitle ?? ''} onChange={(v) => patchSite({ heroSubtitle: v })} rows={3} />
-      </Section>
-
-      <Section title="Öne çıkanlar">
-        {(site.features ?? [{ title: '', body: '' }, { title: '', body: '' }]).slice(0, 2).map((f, i) => (
-          <div key={i} className="grid gap-2 sm:grid-cols-2 rounded-xl border border-white/5 p-3">
-            <Field label={`Başlık ${i + 1}`} value={f.title} onChange={(v) => patchFeature(i, { title: v })} />
-            <Area label="Metin" value={f.body} onChange={(v) => patchFeature(i, { body: v })} rows={4} />
-          </div>
-        ))}
       </Section>
 
       <Section title="Hakkında">
         <Field label="Başlık" value={site.aboutTitle ?? ''} onChange={(v) => patchSite({ aboutTitle: v })} />
         <Area label="Metin" value={site.aboutBody ?? ''} onChange={(v) => patchSite({ aboutBody: v })} rows={5} />
-      </Section>
-
-      <Section title="İstatistikler">
-        <div className="grid gap-3 sm:grid-cols-2">
-          {(site.stats ?? []).concat(Array(4).fill({ label: '', value: '' })).slice(0, 4).map((s, i) => (
-            <div key={i} className="grid grid-cols-2 gap-2">
-              <Field label="Etiket" value={s.label} onChange={(v) => patchStat(i, { label: v })} />
-              <Field label="Değer" value={s.value} onChange={(v) => patchStat(i, { value: v })} />
-            </div>
-          ))}
-        </div>
       </Section>
 
       <FeatureListSection
@@ -180,16 +139,6 @@ const MainSiteEditor: React.FC = () => {
         onSubtitle={(v) => patchSite({ stepsSubtitle: v })}
         items={site.steps ?? []}
         onChange={(steps) => patchSite({ steps })}
-      />
-
-      <FeatureListSection
-        title="Neden SatrancEdu"
-        titleValue={site.benefitsTitle ?? ''}
-        subtitleValue={site.benefitsSubtitle ?? ''}
-        onTitle={(v) => patchSite({ benefitsTitle: v })}
-        onSubtitle={(v) => patchSite({ benefitsSubtitle: v })}
-        items={site.benefits ?? []}
-        onChange={(benefits) => patchSite({ benefits })}
       />
 
       <Section title="Duyurular">

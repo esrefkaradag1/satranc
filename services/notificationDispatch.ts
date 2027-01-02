@@ -46,6 +46,8 @@ async function sendWhatsAppForEvent(
     form_linki: ctx.formUrl ?? '',
     ders_adi: ctx.lessonName ?? '',
     ders_linki: ctx.lessonUrl ?? '',
+    turnuva_adi: ctx.lessonName ?? '',
+    turnuva_tarihi: ctx.dateLabel ?? '',
     tarih: ctx.dateLabel || new Date().toLocaleDateString('tr-TR'),
     saat: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
   });

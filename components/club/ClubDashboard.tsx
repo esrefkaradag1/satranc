@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   TrendingUp,
   Users,
@@ -29,7 +29,7 @@ import { DashboardHeroScene } from '../dashboard/DashboardHeroScene';
 import { QuickMenuButton, QuickStatCard } from '../dashboard/dashboardQuickUI';
 import type { Club, Coach, Student, Transaction } from '../../types';
 import { canShowStudentCounts } from '../../lib/studentCountVisibility';
-import { formatTransactionDateTR, summarizeClubMonthDues } from '../../lib/duesCalendarUtils';
+import { formatTransactionDateTR, summarizeClubMonthDues, transactionDisplayDate } from '../../lib/duesCalendarUtils';
 import { istanbulDayKey } from '../../lib/homeworkDayUtils';
 import ClubParentAnnouncementsCard from './ClubParentAnnouncementsCard';
 
@@ -43,7 +43,7 @@ type ClubDashboardProps = {
   transactions: Transaction[];
   studentListTab: string;
   studentAddTab: string;
-  onNavigate: (tab: string) => void;
+  onNavigate: (tab: string, studentId?: string | null) => void;
   canAccess: (tab: string) => boolean;
 };
 
@@ -164,7 +164,14 @@ const ClubDashboard: React.FC<ClubDashboardProps> = ({
     [students],
   );
 
-  const recentTransactions = useMemo(() => [...transactions].slice(0, 6), [transactions]);
+  const recentTransactions = useMemo(
+    () =>
+      [...transactions]
+        .sort((a, b) => String(transactionDisplayDate(b)).localeCompare(String(transactionDisplayDate(a))))
+        .slice(0, 6),
+    [transactions],
+  );
+  const [pendingOpen, setPendingOpen] = useState(false);
 
   const upcomingTournaments = useMemo(() => {
     const now = Date.now();
@@ -623,26 +630,56 @@ const ClubDashboard: React.FC<ClubDashboardProps> = ({
                 <div>
                   <h4 className="text-xs font-bold text-white/90 uppercase tracking-wider mb-1.5">Kulüp Notu</h4>
                   <p className="text-sm text-slate-300 leading-relaxed">
-                    {homeworkKpis.overdue > 0 ? (
+                    {homeworkKpis.overdue > 0 || unpaid > 0 ? (
                       <>
-                        <span className="text-amber-200 font-semibold">{homeworkKpis.overdue} gecikmiş ödev</span> var.
+                        {homeworkKpis.overdue > 0 ? (
+                          <><span className="text-amber-200 font-semibold">{homeworkKpis.overdue} gecikmiş ödev</span> var. </>
+                        ) : null}
+                        {unpaid > 0 ? (
+                          showStudentCounts ? (
+                            <>Bu ay <span className="text-amber-200 font-semibold">{unpaid} öğrenci</span> ödeme bekliyor.</>
+                          ) : (
+                            <>Ödeme bekleyen kayıtlar var.</>
+                          )
+                        ) : null}
                       </>
-                    ) : unpaid > 0 ? (
-                      showStudentCounts ? (
-                        <>
-                          <span className="text-amber-200 font-semibold">{unpaid} öğrenci</span> ödeme bekliyor.
-                        </>
-                      ) : (
-                        <>Ödeme bekleyen kayıtlar var.</>
-                      )
                     ) : showStudentCounts ? (
                       `${branch} kulübü dengeli görünüyor. ${coaches.length} antrenör, ${activeStudents} aktif öğrenci.`
                     ) : (
                       `${branch} kulübü dengeli görünüyor. ${coaches.length} antrenör.`
                     )}
                   </p>
+                  {unpaid > 0 && canAccess('finance') ? (
+                    <button
+                      type="button"
+                      onClick={() => setPendingOpen((v) => !v)}
+                      aria-expanded={pendingOpen}
+                      className="mt-2 text-xs font-semibold text-amber-200 hover:text-white underline underline-offset-4"
+                    >
+                      {pendingOpen ? 'Listeyi gizle' : 'Öğrencileri göster'}
+                    </button>
+                  ) : null}
                 </div>
               </div>
+              {pendingOpen && unpaid > 0 ? (
+                <ul className="mt-4 max-h-80 overflow-y-auto divide-y divide-white/[0.06] border-t border-white/[0.06]">
+                  {monthDues.pending.map(({ student, remaining }) => (
+                    <li key={student.id}>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('student-detail', student.id)}
+                        className="w-full flex items-center justify-between gap-3 py-2.5 text-left hover:bg-white/[0.03]"
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold text-white truncate">{student.name}</span>
+                          <span className="block text-[11px] text-slate-400 truncate">{student.group || 'Grup yok'}</span>
+                        </span>
+                        <span className="text-sm font-bold text-amber-200 shrink-0 tabular-nums">₺{remaining.toLocaleString('tr-TR')}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
           </div>
         </div>

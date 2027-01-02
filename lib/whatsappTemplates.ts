@@ -127,6 +127,42 @@ Lütfen platformda antrenmanını tamamlamasını hatırlatın.
 
 {{kulup_adi}}`,
   },
+  {
+    id: 'tpl-dues-reminder',
+    key: 'dues_reminder',
+    name: 'Aidat Hatırlatma',
+    enabled: true,
+    body: `Merhaba {{veli_adi}},
+
+{{ogrenci_adi}} için {{aidat_ayi}} aidatı ({{aidat_tutari}}) henüz görünmüyor. Ödeme yaptıysanız bu mesajı dikkate almayın.
+
+{{kulup_adi}}`,
+  },
+  {
+    id: 'tpl-dues-overdue',
+    key: 'dues_overdue',
+    name: 'Aidat Gecikti',
+    enabled: true,
+    body: `Merhaba {{veli_adi}},
+
+{{ogrenci_adi}} için {{aidat_ayi}} aidatının ({{aidat_tutari}}) ödeme günü geçti. Bilginize sunarız.
+
+{{kulup_adi}}`,
+  },
+  {
+    id: 'tpl-tournament-invite',
+    key: 'tournament_invite',
+    name: 'Yeni Turnuva',
+    enabled: true,
+    body: `Merhaba {{veli_adi}},
+
+{{ogrenci_adi}} "{{turnuva_adi}}" turnuvasına davetli.
+Başlangıç: {{turnuva_tarihi}}
+
+Katılmak için öğrenci panelinde Turnuvalar sayfasını açın.
+
+{{kulup_adi}}`,
+  },
 ];
 
 export const DEFAULT_WHATSAPP_AUTO_RULES: WhatsAppAutoRule[] = [
@@ -138,6 +174,9 @@ export const DEFAULT_WHATSAPP_AUTO_RULES: WhatsAppAutoRule[] = [
   { event: 'training_completed', enabled: true, templateKey: 'training_completed' },
   { event: 'training_partial', enabled: true, templateKey: 'training_partial' },
   { event: 'training_incomplete', enabled: true, templateKey: 'training_incomplete' },
+  { event: 'dues_reminder', enabled: false, templateKey: 'dues_reminder' },
+  { event: 'dues_overdue', enabled: false, templateKey: 'dues_overdue' },
+  { event: 'tournament_invite', enabled: true, templateKey: 'tournament_invite' },
 ];
 
 export function renderWhatsAppTemplate(body: string, vars: TemplateVars): string {

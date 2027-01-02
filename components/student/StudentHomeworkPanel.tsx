@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Grid, RefreshCw, Play, Clock, Search, CheckCircle2, CircleDashed,
-  ChevronDown, ChevronUp, Target, ExternalLink, AlertCircle,
-} from 'lucide-react';
+  ChevronDown, ChevronUp, Target, ExternalLink, AlertCircle, FileText } from 'lucide-react';
 import { StudentHomeworkFiles } from './StudentHomeworkFiles';
 import type { HomeworkAssignment, HomeworkAttachment, HomeworkPuzzleAttempt, HomeworkSubmission, Puzzle, Student } from '../../types';
 import { evaluatePlatformDailyGoals } from '../../lib/homeworkPlatformUtils';
@@ -27,7 +26,7 @@ type Props = {
    * all: tüm ödevler (veli). training: öğrencinin Antrenman sekmesi — salt bulmaca ödevleri
    * Bulmaca Çöz'e taşındı. puzzles: Bulmaca Çöz sekmesi — yalnızca bulmaca içeren ödevler.
    */
-  mode?: 'all' | 'training' | 'puzzles';
+  mode?: 'all' | 'training' | 'puzzles' | 'files';
   student: Student;
   viewAs?: 'student' | 'parent';
   assignedHomeworks: HomeworkAssignment[];
@@ -306,14 +305,21 @@ export const StudentHomeworkPanel: React.FC<Props> = ({
   }, [progressList, homeworkSubmissions, student.id, onDailyGoalsComplete]);
 
   const visibleList = useMemo(() => {
-    if (mode === 'all') return progressList;
     const hasTrainingGoals = (item: HwProgress) =>
       item.dailyPuzzleTarget > 0 || item.dailyGameTarget > 0 || homeworkHasPlatformGoals(item.hw);
+    const isFile = (item: HwProgress) =>
+      (item.hw.attachments?.length ?? 0) > 0 && item.hw.puzzles.length === 0 && !hasTrainingGoals(item);
+    if (mode === 'files') return progressList.filter(isFile);
+    if (mode === 'all') return progressList.filter((item) => !isFile(item));
     if (mode === 'puzzles') return progressList.filter((item) => item.hw.puzzles.length > 0);
     // training: bulmacası olmayanlar + bulmacayla birlikte günlük/platform hedefi olanlar
-    return progressList.filter((item) => item.hw.puzzles.length === 0 || hasTrainingGoals(item));
+    return progressList.filter((item) => !isFile(item) && (item.hw.puzzles.length === 0 || hasTrainingGoals(item)));
   }, [progressList, mode]);
+  const fileHomeworkCount = mode === 'training' || mode === 'all'
+    ? progressList.filter((item) => (item.hw.attachments?.length ?? 0) > 0 && item.hw.puzzles.length === 0 && !visibleList.includes(item)).length
+    : 0;
   const puzzleMode = mode === 'puzzles';
+  const fileMode = mode === 'files';
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -591,7 +597,9 @@ export const StudentHomeworkPanel: React.FC<Props> = ({
 
   // Bulmaca Çöz sekmesi: bulmaca ödevi yoksa bölüm hiç görünmez
   if (puzzleMode && !homeworksLoading && visibleList.length === 0) return null;
-  const hiddenPuzzleHomeworks = mode === 'training' ? progressList.length - visibleList.length : 0;
+  const hiddenPuzzleHomeworks = mode === 'training'
+    ? progressList.filter((item) => item.hw.puzzles.length > 0 && !visibleList.includes(item)).length
+    : 0;
 
   return (
     <div className="space-y-5">
@@ -599,10 +607,12 @@ export const StudentHomeworkPanel: React.FC<Props> = ({
         <div>
           <h2 className="text-lg font-bold text-white flex items-center gap-2">
             <Grid className="w-5 h-5 text-indigo-400" />
-            {puzzleMode ? 'Bulmaca Ödevlerim' : parentView ? 'Antrenman' : 'Antremanım'}
+            {fileMode ? 'PDF ve Dosya Ödevleri' : puzzleMode ? 'Bulmaca Ödevlerim' : parentView ? 'Antrenman' : 'Antremanım'}
           </h2>
           <p className="text-slate-400 text-sm mt-1">
-            {puzzleMode
+            {fileMode
+              ? (parentView ? 'Antrenörün gönderdiği PDF, görsel ve video ödevleri.' : 'Antrenörünüzün gönderdiği PDF, görsel ve video ödevleri. Çözümünüzü buradan teslim edin.')
+              : puzzleMode
               ? 'Antrenörünüzün verdiği bulmaca ödevleri. Kaldığınız yerden devam edin.'
               : parentView
               ? (visibleList.length > 0
@@ -627,7 +637,7 @@ export const StudentHomeworkPanel: React.FC<Props> = ({
       {homeworksLoading && (
         <div className="rounded-2xl bg-slate-800/50 border border-slate-700/50 p-8 text-center">
           <RefreshCw className="w-10 h-10 text-indigo-400 animate-spin mx-auto mb-2" />
-          <p className="text-slate-400 text-sm">{puzzleMode ? 'Ödevler yükleniyor...' : 'Antreman yükleniyor...'}</p>
+          <p className="text-slate-400 text-sm">{puzzleMode || fileMode ? 'Ödevler yükleniyor...' : 'Antreman yükleniyor...'}</p>
         </div>
       )}
 
@@ -656,7 +666,7 @@ export const StudentHomeworkPanel: React.FC<Props> = ({
             )}
           </div>
 
-          {!puzzleMode && (<>
+          {!puzzleMode && !fileMode && (<>
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 px-1">
             <Clock className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
             <span>Günlük hedefler gece yarısı sıfırlanır.</span>
@@ -689,11 +699,21 @@ export const StudentHomeworkPanel: React.FC<Props> = ({
         </div>
       )}
 
-      {!homeworksLoading && visibleList.length === 0 && hiddenPuzzleHomeworks === 0 && (
+      {fileHomeworkCount > 0 && !fileMode && (
+        <div className="flex items-start gap-2 rounded-xl border border-rose-400/20 bg-rose-500/5 px-3 py-2 text-xs text-rose-100/90">
+          <FileText className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            {fileHomeworkCount} PDF / dosya ödevi{' '}
+            <a href="#/dosya-odevleri" className="font-bold underline underline-offset-2">PDF / Dosya Ödevleri</a> sayfasında.
+          </span>
+        </div>
+      )}
+
+      {!homeworksLoading && visibleList.length === 0 && fileHomeworkCount === 0 && hiddenPuzzleHomeworks === 0 && (
         <div className="rounded-2xl bg-slate-800/50 border border-slate-700/50 p-10 text-center">
           <Target className="w-12 h-12 text-slate-500 mx-auto mb-3" />
           <h3 className="text-white font-bold mb-1">
-            {parentView ? 'Henüz atanmış antrenman yok' : 'Henüz atanmış bulmaca yok'}
+            {fileMode ? 'Henüz dosya ödevi yok' : parentView ? 'Henüz atanmış antrenman yok' : 'Henüz atanmış bulmaca yok'}
           </h3>
           <p className="text-slate-400 text-sm">
             {parentView

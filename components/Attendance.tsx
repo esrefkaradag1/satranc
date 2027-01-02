@@ -18,20 +18,9 @@ import {
 import { useApp } from '../AppContext';
 import { coachesForClub } from '../lib/orgScope';
 import { displayablePhotoUrl } from '../lib/studentPhotoUpload';
-import ChessDuelloRosterModal, { type DuelloRosterItem } from './chessduello/ChessDuelloRosterModal';
+import ChessDuelloRosterModal from './chessduello/ChessDuelloRosterModal';
+import PlatformRosterModal from './attendance/PlatformRosterModal';
 import { useActiveClubId } from '../hooks/useActiveClubId';
-import {
-  fetchLichessUser,
-  fetchLichessRecentGames,
-  fetchChessComPlayer,
-  fetchChessComStats,
-  fetchChessComRecentGames,
-  type ChessComGame,
-  type ChessComPlayer,
-  type ChessComStats,
-  type LichessGame,
-  type LichessUserProfile,
-} from '../services/chessPlatformService';
 import type { Student, StudentLessonLogEntry } from '../types';
 import { GroupLessonLogPanel } from './attendance/GroupLessonLogPanel';
 import { isoDateToTr } from '../lib/lessonLogUtils';
@@ -55,30 +44,6 @@ import { ResponsiveTable } from './ui/ResponsiveTable';
 
 type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Excused' | null;
 type AnalysisPlatform = 'lichess' | 'chesscom' | 'chessduello';
-
-const ANALYSIS_CACHE_MS = 5 * 60_000;
-const analysisCache = new Map<string, { at: number; value: Promise<unknown> }>();
-
-/** Aynı öğrencinin analizi yeniden açılınca tekrar istek atma; boş/hatalı yanıtı saklama. */
-function analysisCached<T>(key: string, load: () => Promise<T>): Promise<T> {
-  const hit = analysisCache.get(key);
-  if (hit && Date.now() - hit.at < ANALYSIS_CACHE_MS) return hit.value as Promise<T>;
-  const value = load();
-  analysisCache.set(key, { at: Date.now(), value });
-  const drop = () => { if (analysisCache.get(key)?.value === value) analysisCache.delete(key); };
-  value.then((v) => { if (v == null || (Array.isArray(v) && v.length === 0)) drop(); }, drop);
-  return value;
-}
-
-function lichessProfileUrl(username: string): string {
-  const u = username.trim();
-  return `https://lichess.org/@/${encodeURIComponent(u)}`;
-}
-
-function chessComProfileUrl(username: string): string {
-  const u = username.trim();
-  return `https://www.chess.com/member/${encodeURIComponent(u)}`;
-}
 
 function normalizePrivateLessonText(value?: string | null): string {
   return String(value ?? '')
@@ -263,16 +228,6 @@ function attendanceCardAccent(status: AttendanceStatus): string {
 
 type ViewMode = 'take' | 'list';
 
-function formatUnixDate(sec?: number): string {
-  if (!sec) return '—';
-  return new Date(sec * 1000).toLocaleDateString('tr-TR');
-}
-
-function formatMsDate(ms?: number): string {
-  if (!ms) return '—';
-  return new Date(ms).toLocaleDateString('tr-TR');
-}
-
 function formatNowTimeTR(): string {
   return new Date().toLocaleTimeString('tr-TR', {
     hour: '2-digit',
@@ -324,16 +279,7 @@ const Attendance: React.FC = () => {
   const [listDate, setListDate] = useState(new Date().toISOString().slice(0, 10));
   const [listGroup, setListGroup] = useState('');
   const [listFetched, setListFetched] = useState(false);
-  const [analysisGamesLoading, setAnalysisGamesLoading] = useState(false);
-  const analysisReqRef = useRef(0);
   const [analysisModal, setAnalysisModal] = useState<{ student: Student; platform: AnalysisPlatform } | null>(null);
-  const [analysisLoading, setAnalysisLoading] = useState(false);
-  const [analysisError, setAnalysisError] = useState('');
-  const [lichessProfile, setLichessProfile] = useState<LichessUserProfile | null>(null);
-  const [lichessGames, setLichessGames] = useState<LichessGame[]>([]);
-  const [chessComProfile, setChessComProfile] = useState<ChessComPlayer | null>(null);
-  const [chessComStats, setChessComStats] = useState<ChessComStats | null>(null);
-  const [chessComGames, setChessComGames] = useState<ChessComGame[]>([]);
   const [expandedNoteStudentId, setExpandedNoteStudentId] = useState<string | null>(null);
   const [zoomedPhoto, setZoomedPhoto] = useState<{ url: string; name: string } | null>(null);
   const [pendingEditBridge, setPendingEditBridge] = useState(() => consumeAttendanceEditBridge());
@@ -564,6 +510,9 @@ const Attendance: React.FC = () => {
     return byName(activeOnly.filter((s) => (s.group ?? '').trim() === groupName));
   }, [students, group, attendanceType, selectedTrainingGroup, selectedLessonPackageSalesByStudentId]);
 
+  const [lessonLogStudentId, setLessonLogStudentId] = useState('');
+  const lessonLogStudent = filteredStudents.find((s) => s.id === lessonLogStudentId) ?? filteredStudents[0];
+
   const privateLessonBalanceByStudentId = useMemo(() => {
     const map = new Map<string, { totalLessons: number; usedLessons: number; remainingLessons: number }>();
     if (attendanceType !== 'lesson') return map;
@@ -700,89 +649,27 @@ const Attendance: React.FC = () => {
 
   const handleListeyiGetir = () => setListFetched(true);
 
-  const closeAnalysisModal = useCallback(() => {
-    analysisReqRef.current += 1;
-    setAnalysisModal(null);
-    setAnalysisError('');
-    setAnalysisLoading(false);
-    setLichessProfile(null);
-    setLichessGames([]);
-    setChessComProfile(null);
-    setChessComStats(null);
-    setChessComGames([]);
-  }, []);
-
-  /** Profil gelir gelmez pencere dolar; maç listesi arkadan eklenir. Aynı öğrenci tekrar açılınca bellekten gelir. */
-  const openAnalysisModal = useCallback(async (student: Student, platform: AnalysisPlatform) => {
-    const req = ++analysisReqRef.current;
-    const live = () => analysisReqRef.current === req;
+  const closeAnalysisModal = useCallback(() => setAnalysisModal(null), []);
+  const openAnalysisModal = useCallback((student: Student, platform: AnalysisPlatform) => {
     setAnalysisModal({ student, platform });
-    setAnalysisLoading(platform !== 'chessduello');
-    setAnalysisGamesLoading(false);
-    setAnalysisError('');
-    setLichessProfile(null);
-    setLichessGames([]);
-    setChessComProfile(null);
-    setChessComStats(null);
-    setChessComGames([]);
-    if (platform === 'chessduello') return;
-    const fail = (msg: string) => { if (live()) setAnalysisError(msg); };
-    try {
-      if (platform === 'lichess') {
-        const username = student.lichessUsername?.trim();
-        if (!username) return fail('Öğrenci kartında Lichess kullanıcı adı yok.');
-        const gamesPromise = analysisCached(`lg:${username}`, () => fetchLichessRecentGames(username, 10)).catch(() => []);
-        const profile = await analysisCached(`lp:${username}`, () => fetchLichessUser(username));
-        if (!live()) return;
-        if (!profile) return fail('Lichess profili bulunamadı.');
-        setLichessProfile(profile);
-        setAnalysisLoading(false);
-        setAnalysisGamesLoading(true);
-        const games = await gamesPromise;
-        if (live()) setLichessGames(games ?? []);
-      } else {
-        const username = student.chessComUsername?.trim();
-        if (!username) return fail('Öğrenci kartında Chess.com kullanıcı adı yok.');
-        const statsPromise = analysisCached(`cs:${username}`, () => fetchChessComStats(username)).catch(() => null);
-        const gamesPromise = analysisCached(`cg:${username}`, () => fetchChessComRecentGames(username, 10)).catch(() => []);
-        const profile = await analysisCached(`cp:${username}`, () => fetchChessComPlayer(username));
-        if (!live()) return;
-        if (!profile) return fail('Chess.com profili bulunamadı.');
-        setChessComProfile(profile);
-        setAnalysisLoading(false);
-        setAnalysisGamesLoading(true);
-        void statsPromise.then((stats) => { if (live()) setChessComStats(stats); });
-        const games = await gamesPromise;
-        if (live()) setChessComGames(games ?? []);
-      }
-    } catch {
-      fail('Analiz verileri alınırken hata oluştu.');
-    } finally {
-      if (live()) {
-        setAnalysisLoading(false);
-        setAnalysisGamesLoading(false);
-      }
-    }
   }, []);
 
   const activeClubId = useActiveClubId();
-  const duelloRoster = useMemo<DuelloRosterItem[]>(() => {
-    const opened = analysisModal?.platform === 'chessduello' ? analysisModal.student : null;
-    if (!opened) return [];
+  /** Penceredeki öğrenci listesi: bu yoklamada, açılan platformda hesabı olanlar. */
+  const analysisRoster = useMemo(() => {
+    if (!analysisModal) return [];
+    const { student: opened, platform } = analysisModal;
+    const accountOf = (s: Student) =>
+      (platform === 'chessduello' ? s.chessDuelloMemberId : platform === 'lichess' ? s.lichessUsername : s.chessComUsername)?.trim() ?? '';
     const list = filteredStudents.some((s) => s.id === opened.id) ? filteredStudents : [opened];
     return list
-      .filter((s) => s.chessDuelloMemberId?.trim())
-      .map((s) => ({ memberId: s.chessDuelloMemberId!.trim(), name: s.name, sub: s.group || undefined }));
+      .filter((s) => accountOf(s))
+      .map((s) => ({ studentId: s.id, account: accountOf(s), name: s.name, sub: s.group || undefined }));
   }, [analysisModal, filteredStudents]);
 
  /** Tek seçim (görseldeki gibi radyo benzeri) */
 const handleStatus = (id: string, status: AttendanceStatus) => {
    if (!status) return;
-   if (status === 'Present' && attendanceType === 'lesson') {
-     const balance = privateLessonBalanceByStudentId.get(id);
-     const currentStatus = attendance[id] ?? null;
-     if (balance && balance.remainingLessons <= 0 && currentStatus !== 'Present') return;
-   }
    // Seçili duruma tekrar tıklamak seçimi kaldırır (yanlış işaretlemeyi geri almak için)
    setAttendance((prev) => {
      if (prev[id] === status) {
@@ -794,18 +681,16 @@ const handleStatus = (id: string, status: AttendanceStatus) => {
    });
  };
 
-  const blockedPresentStudentIds = useMemo(() => {
-    const blocked = new Set<string>();
-    if (attendanceType !== 'lesson') return blocked;
+  /** Paket hakkı bitenler: yoklama alınabilir, bakiye eksiye düşer. */
+  const exhaustedStudentIds = useMemo(() => {
+    const out = new Set<string>();
+    if (attendanceType !== 'lesson') return out;
     filteredStudents.forEach((student) => {
       const balance = privateLessonBalanceByStudentId.get(student.id);
-      const currentStatus = attendance[student.id] ?? null;
-      if (balance && balance.remainingLessons <= 0 && currentStatus !== 'Present') {
-        blocked.add(student.id);
-      }
+      if (balance && balance.remainingLessons <= 0) out.add(student.id);
     });
-    return blocked;
-  }, [attendanceType, filteredStudents, privateLessonBalanceByStudentId, attendance]);
+    return out;
+  }, [attendanceType, filteredStudents, privateLessonBalanceByStudentId]);
 
   const handleStart = () => {
     if (!group || !currentSessionId) return;
@@ -916,7 +801,6 @@ const handleStatus = (id: string, status: AttendanceStatus) => {
     if (!status) return;
     const next: Record<string, AttendanceStatus> = {};
     filteredStudents.forEach((s) => {
-      if (status === 'Present' && blockedPresentStudentIds.has(s.id)) return;
       next[s.id] = status;
     });
     setAttendance(next);
@@ -1336,6 +1220,28 @@ const handleStatus = (id: string, status: AttendanceStatus) => {
    />
  ) : null}
 
+ {group && attendanceType === 'lesson' && lessonLogStudent ? (
+   <GroupLessonLogPanel
+     title="Özel Ders Konuları"
+     hint="Öğrenciyi seçip işlenen konuyu ekleyin. Kayıtlar öğrencinin ders notlarında da görünür."
+     emptyText="Bu öğrenci için henüz konu eklenmemiş."
+     groupName={lessonLogStudent.name}
+     entries={lessonLogStudent.lessonLog ?? []}
+     onSave={(entries: StudentLessonLogEntry[]) => updateStudent(lessonLogStudent.id, { lessonLog: entries })}
+     headerExtra={filteredStudents.length > 1 ? (
+       <select
+         value={lessonLogStudent.id}
+         onChange={(e) => setLessonLogStudentId(e.target.value)}
+         aria-label="Konu eklenecek öğrenci"
+         className="w-full sm:w-auto max-w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-600/60 text-white text-sm"
+       >
+         {filteredStudents.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+       </select>
+     ) : null}
+     compact
+   />
+ ) : null}
+
  {/* Devam butonu */}
  {!showStudents && (
 <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-1">
@@ -1413,9 +1319,9 @@ disabled={!currentSessionId}
  <span className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-400 text-[10px] font-bold border border-rose-500/20 text-center sm:text-left">{absentCount} Katılmadı</span>
  <span className="px-2.5 py-1.5 rounded-lg bg-amber-500/10 text-amber-400 text-[10px] font-bold border border-amber-500/20 text-center sm:text-left">{excusedCount} İzinli</span>
  <span className="px-2.5 py-1.5 rounded-lg bg-white/[0.04] text-slate-400 text-[10px] font-bold border border-white/[0.06] text-center sm:text-left col-span-2 sm:col-span-1">{Math.max(0, filteredStudents.length - presentCount - absentCount - excusedCount)} seçilmedi</span>
-{attendanceType === 'lesson' && blockedPresentStudentIds.size > 0 ? (
+{attendanceType === 'lesson' && exhaustedStudentIds.size > 0 ? (
   <span className="px-2.5 py-1.5 rounded-lg bg-amber-500/10 text-amber-300 text-[10px] font-bold border border-amber-500/20 text-center sm:text-left col-span-2 sm:col-span-1">
-    {blockedPresentStudentIds.size} öğrencinin hakkı bitti
+    {exhaustedStudentIds.size} öğrencinin hakkı bitti
   </span>
 ) : null}
  </div>
@@ -1436,13 +1342,13 @@ disabled={!currentSessionId}
  <div className="md:hidden space-y-2">
  {filteredStudents.map((student, idx) => {
  const s = attendance[student.id] ?? null;
-const isPresentBlocked = blockedPresentStudentIds.has(student.id);
+const isExhausted = exhaustedStudentIds.has(student.id);
  const noteOpen = expandedNoteStudentId === student.id;
  const noteCount = student.lessonLog?.length ?? 0;
  return (
  <div
  key={student.id}
-className={`rounded-xl border p-3 space-y-2.5 transition-colors ${attendanceCardAccent(s)} ${isPresentBlocked ? 'ring-1 ring-amber-500/20' : ''}`}
+className={`rounded-xl border p-3 space-y-2.5 transition-colors ${attendanceCardAccent(s)} ${isExhausted ? 'ring-1 ring-amber-500/20' : ''}`}
  >
  <div className="flex items-start gap-2.5">
  <span className="text-[10px] font-bold text-slate-500 w-4 pt-2 tabular-nums shrink-0">{idx + 1}</span>
@@ -1451,12 +1357,12 @@ className={`rounded-xl border p-3 space-y-2.5 transition-colors ${attendanceCard
  <div className="font-semibold text-white text-sm leading-tight">{student.name}</div>
 {student.group ? <div className="text-[10px] text-slate-500 mt-0.5">{student.group}</div> : null}
 {attendanceType === 'lesson' && privateLessonBalanceByStudentId.get(student.id) ? (
-  <div className={`mt-1 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold ${isPresentBlocked ? 'border border-amber-500/25 bg-amber-500/10 text-amber-200' : 'border border-indigo-500/20 bg-indigo-500/10 text-indigo-200'}`}>
+  <div className={`mt-1 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold ${isExhausted ? 'border border-amber-500/25 bg-amber-500/10 text-amber-200' : 'border border-indigo-500/20 bg-indigo-500/10 text-indigo-200'}`}>
     Kalan {privateLessonBalanceByStudentId.get(student.id)?.remainingLessons}/{privateLessonBalanceByStudentId.get(student.id)?.totalLessons} ders
   </div>
 ) : null}
-{isPresentBlocked ? (
-  <div className="mt-1 text-[10px] font-bold text-amber-300">Paket hakkı bitti</div>
+{isExhausted ? (
+  <div className="mt-1 text-[10px] font-bold text-amber-300">{(privateLessonBalanceByStudentId.get(student.id)?.remainingLessons ?? 0) < 0 ? 'Paket hakkı aşıldı' : 'Paket hakkı bitti; yeni yoklama eksi bakiye yazar'}</div>
 ) : null}
  <div className="mt-2">
  <AnalysisPlatformButtons
@@ -1485,7 +1391,6 @@ className={`rounded-xl border p-3 space-y-2.5 transition-colors ${attendanceCard
  onAbsent={() => handleStatus(student.id, 'Absent')}
  onExcused={() => handleStatus(student.id, 'Excused')}
  layout="grid"
-disablePresent={isPresentBlocked}
  />
  {noteOpen ? (
  <div className="pt-1 border-t border-white/[0.06]">
@@ -1518,12 +1423,12 @@ disablePresent={isPresentBlocked}
  <tbody>
  {filteredStudents.map((student, idx) => {
  const s = attendance[student.id] ?? null;
-const isPresentBlocked = blockedPresentStudentIds.has(student.id);
+const isExhausted = exhaustedStudentIds.has(student.id);
  const noteOpen = expandedNoteStudentId === student.id;
  const noteCount = student.lessonLog?.length ?? 0;
  return (
  <React.Fragment key={student.id}>
-<tr className={`border-b border-white/[0.04] hover:bg-indigo-500/[0.04] transition-colors ${isPresentBlocked ? 'bg-amber-500/[0.03]' : ''}`}>
+<tr className={`border-b border-white/[0.04] hover:bg-indigo-500/[0.04] transition-colors ${isExhausted ? 'bg-amber-500/[0.03]' : ''}`}>
  <td data-label="No" className="px-3 py-3 text-center text-slate-500 font-semibold tabular-nums text-xs">{idx + 1}</td>
  <td data-label="Foto" className="px-3 py-3">
  <div className="flex justify-center">
@@ -1534,11 +1439,11 @@ const isPresentBlocked = blockedPresentStudentIds.has(student.id);
 <div className="font-semibold text-white text-sm">{student.name}</div>
 {student.group ? <div className="text-[10px] text-slate-500 mt-0.5">{student.group}</div> : null}
 {attendanceType === 'lesson' && privateLessonBalanceByStudentId.get(student.id) ? (
-  <div className={`mt-1 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold ${isPresentBlocked ? 'border border-amber-500/25 bg-amber-500/10 text-amber-200' : 'border border-indigo-500/20 bg-indigo-500/10 text-indigo-200'}`}>
+  <div className={`mt-1 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold ${isExhausted ? 'border border-amber-500/25 bg-amber-500/10 text-amber-200' : 'border border-indigo-500/20 bg-indigo-500/10 text-indigo-200'}`}>
     Kalan {privateLessonBalanceByStudentId.get(student.id)?.remainingLessons}/{privateLessonBalanceByStudentId.get(student.id)?.totalLessons} ders
   </div>
 ) : null}
-{isPresentBlocked ? <div className="mt-1 text-[10px] font-bold text-amber-300">Paket hakkı bitti</div> : null}
+{isExhausted ? <div className="mt-1 text-[10px] font-bold text-amber-300">{(privateLessonBalanceByStudentId.get(student.id)?.remainingLessons ?? 0) < 0 ? 'Paket hakkı aşıldı' : 'Paket hakkı bitti; yeni yoklama eksi bakiye yazar'}</div> : null}
  </td>
  <td data-label="Analiz" className="px-3 py-3">
  <AnalysisPlatformButtons
@@ -1554,7 +1459,6 @@ const isPresentBlocked = blockedPresentStudentIds.has(student.id);
  onPresent={() => handleStatus(student.id, 'Present')}
  onAbsent={() => handleStatus(student.id, 'Absent')}
  onExcused={() => handleStatus(student.id, 'Excused')}
-disablePresent={isPresentBlocked}
  />
  </td>
  <td data-label="Not" className="px-3 py-3 text-center">
@@ -1653,97 +1557,19 @@ disablePresent={isPresentBlocked}
   )}
   {analysisModal?.platform === 'chessduello' && (
     <ChessDuelloRosterModal
-      items={duelloRoster}
+      items={analysisRoster.map((r) => ({ memberId: r.account, name: r.name, sub: r.sub }))}
       initialMemberId={analysisModal.student.chessDuelloMemberId?.trim() ?? ''}
       clubId={analysisModal.student.clubId?.trim() || activeClubId || undefined}
       onClose={closeAnalysisModal}
     />
   )}
   {analysisModal && analysisModal.platform !== 'chessduello' && (
-    <div className="modal-overlay z-[70]">
-      <div className="modal-panel w-full max-w-5xl overflow-hidden rounded-t-2xl sm:rounded-xl border border-slate-700 bg-white shadow-2xl">
-        <div className={`px-4 py-3 flex items-center justify-between text-white ${analysisModal.platform === 'lichess' ? 'bg-black' : 'bg-[#5f8f3f]'}`}>
-          <div className="font-bold text-sm">
-            {analysisModal.student.name} - {analysisModal.platform === 'lichess' ? 'Lichess Analizi' : 'Chess.com Analizi'}
-          </div>
-          <button type="button" onClick={closeAnalysisModal} className="p-1 rounded hover:bg-white/20">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="modal-scroll-body p-4 md:p-6 text-slate-900">
-          {analysisLoading ? (
-            <div className="py-16 text-center text-slate-600">
-              <Loader2 className="w-8 h-8 animate-spin mx-auto mb-3" />
-              Analiz verileri yükleniyor...
-            </div>
-          ) : analysisError ? (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-700 px-4 py-3 text-sm">{analysisError}</div>
-          ) : analysisModal.platform === 'lichess' && lichessProfile ? (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-slate-200 p-4 flex flex-wrap items-center gap-4">
-                <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center font-black">{lichessProfile.username.slice(0, 1).toUpperCase()}</div>
-                <div className="min-w-0">
-                  <div className="font-black text-lg">{analysisModal.student.name}</div>
-                  <div className="text-xs text-slate-600">@{lichessProfile.username}</div>
-                </div>
-                <a href={lichessProfileUrl(lichessProfile.username)} target="_blank" rel="noopener noreferrer" className="ml-auto text-xs text-indigo-600 underline">Lichess Profili</a>
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
-                <div className="rounded-lg border border-slate-200 p-3 text-center"><div className="text-xs text-slate-500">Bullet</div><div className="font-black text-xl">{lichessProfile.perfs?.bullet?.rating ?? '-'}</div></div>
-                <div className="rounded-lg border border-slate-200 p-3 text-center"><div className="text-xs text-slate-500">Blitz</div><div className="font-black text-xl">{lichessProfile.perfs?.blitz?.rating ?? '-'}</div></div>
-                <div className="rounded-lg border border-slate-200 p-3 text-center"><div className="text-xs text-slate-500">Rapid</div><div className="font-black text-xl">{lichessProfile.perfs?.rapid?.rating ?? '-'}</div></div>
-                <div className="rounded-lg border border-slate-200 p-3 text-center"><div className="text-xs text-slate-500">Bulmaca</div><div className="font-black text-xl">{lichessProfile.perfs?.puzzle?.rating ?? '-'}</div></div>
-                <div className="rounded-lg border border-slate-200 p-3 text-center"><div className="text-xs text-slate-500">Toplam Oyun</div><div className="font-black text-xl">{lichessProfile.count?.all ?? '-'}</div></div>
-                <div className="rounded-lg border border-slate-200 p-3 text-center"><div className="text-xs text-slate-500">Kazanma Oranı</div><div className="font-black text-xl">{(lichessProfile.count?.all && lichessProfile.count?.win != null) ? `%${Math.round((lichessProfile.count.win / Math.max(1, lichessProfile.count.all)) * 100)}` : '-'}</div></div>
-              </div>
-              <div className="rounded-xl border border-slate-200">
-                <div className="px-4 py-3 border-b border-slate-200 text-sm font-bold">Son Oyunlar</div>
-                <div className="p-4 space-y-2">
-                  {lichessGames.length === 0 ? <div className="text-sm text-slate-500">{analysisGamesLoading ? 'Maçlar yükleniyor…' : 'Henüz oyun bulunamadı.'}</div> : lichessGames.map((g) => (
-                    <div key={g.id} className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-sm flex flex-wrap gap-2 items-center">
-                      <span className="font-semibold">{g.perf || g.speed || 'oyun'}</span>
-                      <span className="text-slate-500">{g.opening?.name || 'Acilis bilgisi yok'}</span>
-                      <span className="ml-auto text-xs text-slate-500">{formatMsDate(g.createdAt)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ) : analysisModal.platform === 'chesscom' && chessComProfile ? (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-slate-200 p-4 flex flex-wrap items-center gap-4 bg-[#5f8f3f]/10">
-                <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center font-black">{chessComProfile.username.slice(0, 1).toUpperCase()}</div>
-                <div className="min-w-0">
-                  <div className="font-black text-lg">{analysisModal.student.name}</div>
-                  <div className="text-xs text-slate-700">@{chessComProfile.username}</div>
-                </div>
-                <a href={chessComProfileUrl(chessComProfile.username)} target="_blank" rel="noopener noreferrer" className="ml-auto text-xs text-indigo-700 underline">Chess.com Profili</a>
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <div className="rounded-lg border border-slate-200 p-3 text-center"><div className="text-xs text-slate-500">Rapid</div><div className="font-black text-xl">{chessComStats?.chess_rapid?.last?.rating ?? '-'}</div></div>
-                <div className="rounded-lg border border-slate-200 p-3 text-center"><div className="text-xs text-slate-500">Blitz</div><div className="font-black text-xl">{chessComStats?.chess_blitz?.last?.rating ?? '-'}</div></div>
-                <div className="rounded-lg border border-slate-200 p-3 text-center"><div className="text-xs text-slate-500">Bullet</div><div className="font-black text-xl">{chessComStats?.chess_bullet?.last?.rating ?? '-'}</div></div>
-                <div className="rounded-lg border border-slate-200 p-3 text-center"><div className="text-xs text-slate-500">Taktik</div><div className="font-black text-xl">{chessComStats?.tactics?.highest?.rating ?? '-'}</div></div>
-              </div>
-              <div className="rounded-xl border border-slate-200">
-                <div className="px-4 py-3 border-b border-slate-200 text-sm font-bold">Son Oyunlar</div>
-                <div className="p-4 space-y-2">
-                  {chessComGames.length === 0 ? <div className="text-sm text-slate-500">{analysisGamesLoading ? 'Maçlar yükleniyor…' : 'Henüz oyun bulunamadı.'}</div> : chessComGames.map((g, i) => (
-                    <div key={g.uuid || g.url || i} className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-sm flex flex-wrap gap-2 items-center">
-                      <span className="font-semibold">{g.time_class || g.time_control || 'oyun'}</span>
-                      <span className="text-slate-500">vs {g.white?.username || '?'} - {g.black?.username || '?'}</span>
-                      <span className="ml-auto text-xs text-slate-500">{formatUnixDate(g.end_time)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="text-sm text-slate-500">Veri bulunamadı.</div>
-          )}
-        </div>
-      </div>
-    </div>
+    <PlatformRosterModal
+      platform={analysisModal.platform}
+      items={analysisRoster}
+      initialStudentId={analysisModal.student.id}
+      onClose={closeAnalysisModal}
+    />
   )}
  </div>
  );

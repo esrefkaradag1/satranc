@@ -16,6 +16,7 @@ import {
   lichessGamesForDayFromActivity,
   lichessPuzzleStatsForDayFromActivity,
   chessComGamesForDay,
+  isChessComGameAborted,
   chessComPuzzleStatsForDay,
   uniqueYearMonths,
 } from '../lib/platformWeekStatsDerive';
@@ -1837,7 +1838,7 @@ export async function fetchChessComGamesForDay(
   day: string = new Date().toISOString().slice(0, 10),
 ): Promise<number> {
   const games = await fetchChessComGamesListForDay(username, day);
-  return games.length;
+  return games.filter((g) => !isChessComGameAborted(g)).length;
 }
 
 /**

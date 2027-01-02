@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   ArrowUp,
@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import {
   getMainSiteContent,
+  MAIN_SITE_DEFAULTS,
   parseMainSitePageFromHash,
   type MainSitePageId,
 } from '../../lib/mainSiteContent';
@@ -35,11 +36,11 @@ import { useApp } from '../../AppContext';
 import type { MainSiteContent } from '../../types';
 import { createDemoApplicationAsync } from '../../services/demoApplicationStorage';
 import { fetchClientIp } from '../../services/applicationStorage';
-import { useDashboard3DEnabled } from '../dashboard/useDashboard3D';
 import { UkdCalculator } from '../ukd/UkdCalculator';
+import HomeStory from './home/HomeStory';
+import { FeatureReel } from './home/FeatureReel';
 import './mainPublicSite.css';
-
-const PublicHero3D = React.lazy(() => import('./PublicHero3D'));
+import './home/home.css';
 
 type Props = {
   previewContent?: MainSiteContent | null;
@@ -60,27 +61,25 @@ const NAV: { id: MainSitePageId; label: string }[] = [
 
 function useFonts() {
   useEffect(() => {
-    const id = 'ms-fonts-v8';
+    const id = 'ms-fonts-v10';
     if (document.getElementById(id)) return;
     const link = document.createElement('link');
     link.id = id;
     link.rel = 'stylesheet';
     link.href =
-      'https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Sora:wght@500;600;700&display=swap';
+      'https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap';
     document.head.appendChild(link);
   }, []);
 }
 
 const MainPublicSite: React.FC<Props> = ({ previewContent, previewPage, onClosePreview }) => {
   useFonts();
-  const webgl3d = useDashboard3DEnabled();
   const { gallery: appGallery } = useApp();
   const [site, setSite] = useState<MainSiteContent>(() => previewContent ?? getMainSiteContent());
   const [page, setPage] = useState<MainSitePageId>(() => previewPage ?? parseMainSitePageFromHash());
   const [showTop, setShowTop] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
-  const [selectedModeIndex, setSelectedModeIndex] = useState(0);
   const [demoForm, setDemoForm] = useState({
     clubName: '',
     contactPerson: '',
@@ -117,7 +116,7 @@ const MainPublicSite: React.FC<Props> = ({ previewContent, previewPage, onCloseP
   }, []);
 
   useEffect(() => {
-    const onScroll = () => setShowTop(window.scrollY > 400);
+    const onScroll = () => setShowTop(window.scrollY > (document.querySelector<HTMLElement>('.hx-story')?.offsetHeight ?? 400));
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
@@ -128,12 +127,6 @@ const MainPublicSite: React.FC<Props> = ({ previewContent, previewPage, onCloseP
   }, [appGallery, site.showGallery]);
 
   const brand = site.brandTitle || 'SatrancEdu';
-  const stats = site.stats ?? [];
-  const pillars = (site.benefits?.length ? site.benefits : site.features) ?? [];
-  const steps = site.steps ?? [];
-  const modules = site.modules ?? [];
-  const journey = site.journey ?? [];
-  const modes = site.modes ?? [];
   const faqs = site.faqs ?? [];
 
   const go = (id: MainSitePageId) => {
@@ -141,10 +134,6 @@ const MainPublicSite: React.FC<Props> = ({ previewContent, previewPage, onCloseP
     setPage(id);
     setMobileNavOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const scrollToId = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handleDemoSubmit = async (e: React.FormEvent) => {
@@ -259,180 +248,19 @@ const MainPublicSite: React.FC<Props> = ({ previewContent, previewPage, onCloseP
       <main>
         {page === 'anasayfa' ? (
           <>
-            <section className="ms-hero-cinematic">
-              {webgl3d ? (
-                <Suspense fallback={null}>
-                  <PublicHero3D />
-                </Suspense>
-              ) : null}
-              <div className="ms-hero-overlay">
-                <div className="ms-container">
-                  <div className="ms-hero-text">
-                    {site.heroEyebrow ? <span className="ms-eyebrow mb-3 block">{site.heroEyebrow}</span> : null}
-                    <h1>{site.heroTitle || 'Eğitirken yönet. Yönetirken büyüt.'}</h1>
-                    <p>{site.heroSubtitle}</p>
-                    <div className="ms-hero-actions">
-                      <a href={publicLoginHref()} className="ms-btn ms-btn-primary ms-btn-lg">
-                        Panele giriş
-                      </a>
-                      <button type="button" onClick={() => scrollToId('nasil')} className="ms-btn ms-btn-secondary ms-btn-lg">
-                        Nasıl çalışır? <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                    {site.trustLine ? <p className="ms-trust-line">{site.trustLine}</p> : null}
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {stats.length > 0 ? (
-              <div className="ms-stat-row">
-                {stats.slice(0, 4).map((s) => (
-                  <div key={s.label}>
-                    <div className="n">{s.value}</div>
-                    <div className="l">{s.label}</div>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-
-            <section className="ms-section">
-              <div className="ms-container">
-                <div className="ms-section-head center">
-                  <span className="ms-eyebrow">{site.benefitsTitle || 'Neler yapabilirsiniz?'}</span>
-                  <h2 className="ms-h2 mt-3">Satranç eğitimini yönetmenin daha net yolu</h2>
-                  <p className="ms-lead mt-3">{site.benefitsSubtitle}</p>
-                </div>
-                <div className="ms-pillar-grid">
-                  {pillars.slice(0, 3).map((p) => (
-                    <article key={p.title} className="ms-pillar">
-                      {p.tag ? <span className="ms-tag-sm">{p.tag}</span> : null}
-                      <h3 className="ms-h3">{p.title}</h3>
-                      <p>{p.body}</p>
-                    </article>
-                  ))}
-                </div>
-              </div>
-            </section>
-
-            <section className="ms-section alt" id="nasil">
-              <div className="ms-container">
-                <div className="ms-section-head center">
-                  <span className="ms-eyebrow">{site.stepsTitle || 'Nasıl başlanır?'}</span>
-                  <h2 className="ms-h2 mt-3">Üç adımda düzen kurun</h2>
-                  <p className="ms-lead mt-3">{site.stepsSubtitle}</p>
-                </div>
-                <div className="ms-steps-grid">
-                  {steps.slice(0, 3).map((s) => (
-                    <article key={s.title} className="ms-step-card">
-                      <div className="ms-step-n">{s.tag || ''}</div>
-                      <h3 className="ms-h3">{s.title}</h3>
-                      <p>{s.body}</p>
-                    </article>
-                  ))}
-                </div>
-              </div>
-            </section>
-
-            <section className="ms-section">
-              <div className="ms-container">
-                <div className="ms-section-head center">
-                  <span className="ms-eyebrow">{site.modulesTitle || 'Platformda neler var?'}</span>
-                  <h2 className="ms-h2 mt-3">
-                    {site.modulesSubtitle || 'Öğretirken düzenleyin, düzenlerken büyütün.'}
-                  </h2>
-                </div>
-                <div className="ms-feature-grid ms-feature-grid-3">
-                  {modules.slice(0, 6).map((m) => (
-                    <article key={m.title} className="ms-feature-item">
-                      {m.tag ? <span className="ms-tag-sm mb-2 inline-block">{m.tag}</span> : null}
-                      <h3 className="ms-h3">{m.title}</h3>
-                      <p>{m.body}</p>
-                    </article>
-                  ))}
-                </div>
-                <div className="mt-8 text-center">
-                  <button type="button" onClick={() => go('egitimler')} className="ms-text-link">
-                    Tüm özellikleri gör <ArrowRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            {journey.length > 0 ? (
-              <section className="ms-section alt">
-                <div className="ms-container">
-                  <div className="ms-section-head center">
-                    <span className="ms-eyebrow">{site.journeyTitle || 'Akademi yol haritası'}</span>
-                    <h2 className="ms-h2 mt-3">Kurulumdan aile köprüsüne</h2>
-                    <p className="ms-lead mt-3">{site.journeySubtitle}</p>
-                  </div>
-                  <div className="ms-journey">
-                    {journey.map((j) => (
-                      <article key={j.title} className="ms-journey-item">
-                        <span className="ms-journey-n">{j.tag}</span>
-                        <h3 className="ms-h3">{j.title}</h3>
-                        <p>{j.body}</p>
-                      </article>
-                    ))}
-                  </div>
-                </div>
-              </section>
-            ) : null}
-
-            {modes.length > 0 ? (
-              <section className="ms-section">
-                <div className="ms-container">
-                  <div className="ms-section-head">
-                    <span className="ms-eyebrow">{site.modesTitle || 'Nasıl kullanırsınız?'}</span>
-                    <h2 className="ms-h2 mt-3">İhtiyacınıza göre seçin</h2>
-                    <p className="ms-lead mt-3">{site.modesSubtitle}</p>
-                  </div>
-                  <div className="ms-mode-tabs">
-                    {modes.map((m, i) => (
-                      <button
-                        key={m.title}
-                        type="button"
-                        onClick={() => setSelectedModeIndex(i)}
-                        className={`ms-mode-tab ${selectedModeIndex === i ? 'is-active' : ''}`}
-                      >
-                        <span className="ms-tag-sm">{m.tag || `${i + 1}`}</span>
-                        <span className="title">{m.title}</span>
-                      </button>
-                    ))}
-                  </div>
-                  {modes[selectedModeIndex] ? (
-                    <div className="ms-mode-panel">
-                      <h3 className="ms-h3" style={{ fontSize: '1.25rem' }}>
-                        {modes[selectedModeIndex].title}
-                      </h3>
-                      <p className="ms-lead mt-2" style={{ maxWidth: '100%' }}>
-                        {modes[selectedModeIndex].body}
-                      </p>
-                      <div className="mt-5 flex flex-wrap gap-3">
-                        {selectedModeIndex === modes.length - 1 ? (
-                          <button type="button" onClick={() => go('deneme-dersi')} className="ms-btn ms-btn-primary">
-                            Demo talep et
-                          </button>
-                        ) : (
-                          <a href={publicLoginHref()} className="ms-btn ms-btn-primary">
-                            Panele git
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              </section>
-            ) : null}
+            <HomeStory
+              title={site.heroTitle || MAIN_SITE_DEFAULTS.heroTitle}
+              subtitle={site.heroSubtitle || MAIN_SITE_DEFAULTS.heroSubtitle}
+              onDemo={() => go('deneme-dersi')}
+            />
+            <FeatureReel onAll={() => go('egitimler')} />
 
             {gallery.length > 0 ? (
               <section className="ms-section alt">
                 <div className="ms-container">
                   <div className="flex flex-wrap items-end justify-between gap-4 mb-8">
                     <div>
-                      <span className="ms-eyebrow">{site.galleryTitle || 'Galeri'}</span>
-                      <h2 className="ms-h2 mt-2">{site.gallerySubtitle}</h2>
+                      <h2 className="ms-h2">{site.gallerySubtitle || site.galleryTitle || 'Galeri'}</h2>
                     </div>
                     <button type="button" onClick={() => go('galeri')} className="ms-text-link">
                       Tümü <ArrowRight className="w-4 h-4" />
@@ -454,7 +282,6 @@ const MainPublicSite: React.FC<Props> = ({ previewContent, previewPage, onCloseP
             <section className="ms-section" id="demo">
               <div className="ms-container grid grid-cols-1 lg:grid-cols-2 gap-10 items-start">
                 <div className="ms-demo-card">
-                  <span className="ms-eyebrow mb-2 block">Hemen başlayın</span>
                   <h3 className="ms-h2" style={{ fontSize: '1.45rem' }}>
                     Demo talep et
                   </h3>
@@ -519,9 +346,8 @@ const MainPublicSite: React.FC<Props> = ({ previewContent, previewPage, onCloseP
                 </div>
 
                 <div>
-                  <span className="ms-eyebrow mb-2 block">{site.faqTitle || 'S.S.S.'}</span>
                   <h3 className="ms-h2 mb-3" style={{ fontSize: '1.45rem' }}>
-                    {site.faqSubtitle || 'Merak ettikleriniz'}
+                    {site.faqTitle || 'Sık sorulanlar'}
                   </h3>
                   {faqs.map((item, i) => {
                     const isOpen = openFaqIndex === i;
@@ -677,13 +503,16 @@ export default MainPublicSite;
 function UkdSection({ page = false }: { page?: boolean }) {
   const Title = page ? 'h1' : 'h2';
   return (
-    <section className={`ms-section ${page ? '' : 'alt'}`} id="ukd">
-      <div className="ms-container" style={{ maxWidth: '58rem' }}>
-        <Title className="ms-h2">UKD puanınızı hesaplayın</Title>
-        <p className="ms-lead mt-2 mb-6">
-          Chess-results turnuva bağlantısını yapıştırın veya maçlarınızı elle girin; turnuva sonrası UKD puanınızı görün.
-        </p>
-        <UkdCalculator />
+    <section className="uk" id="ukd">
+      <div className="ms-container">
+        <UkdCalculator
+          intro={
+            <>
+              <Title>UKD puanınızı hesaplayın.</Title>
+              <p>Chess-results turnuva bağlantısını yapıştırın veya maçlarınızı elle girin; turnuva sonrası puanınız saatte görünsün.</p>
+            </>
+          }
+        />
       </div>
     </section>
   );

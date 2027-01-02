@@ -141,7 +141,10 @@ import {
   lessonPackageNamesForSelection,
   trainingGroupNamesForSelection,
 } from '../lib/trainingGroupUtils';
-import { formatTransactionDateTR, getDuesMonthCell, parseDuesPeriodFromTransaction } from '../lib/duesCalendarUtils';
+import { displayablePhotoUrl } from '../lib/studentPhotoUpload';
+import { YearSwitcher } from './ui/YearSwitcher';
+import { PhotoLightbox } from './ui/PhotoLightbox';
+import { computeDuesFinanceSummary, duesPaidByMonthForYear, duesYearRange, formatTransactionDateTR, getDuesMonthCell, lastDueMonthOfYear, parseDuesPeriodFromTransaction } from '../lib/duesCalendarUtils';
 import type { GroupLessonSlot } from '../types';
 
 const MONTHS_TR = [
@@ -1154,7 +1157,7 @@ const StudentDetail: React.FC<{
     const totalLessons = usage?.totalLessons ?? t.lessonCount;
     const currentRemainingLessons = usage?.remainingLessons
       ?? (totalLessons != null
-        ? Math.max(0, totalLessons - Math.max(0, Number(t.startingUsedLessons ?? 0)))
+        ? totalLessons - Math.max(0, Number(t.startingUsedLessons ?? 0))
         : undefined);
     setEditingTransactionId(t.id);
     setEditTxnAmount(String(t.amount));
@@ -1264,7 +1267,7 @@ const StudentDetail: React.FC<{
           previousBalance?.startingUsedLessons,
         )
       : 0;
-    const totalWithCarry = pkg.lessonCount + Math.max(0, previousRemaining);
+    const totalWithCarry = Math.max(0, pkg.lessonCount + previousRemaining); // eksi bakiye yeni paketten düşer
     setSaleTotalHours(String(totalWithCarry));
     setSaleRemainingLessons(String(totalWithCarry));
     setSaleValidityDays(String(pkg.validityDays));
@@ -1755,7 +1758,7 @@ const StudentDetail: React.FC<{
     const usedLessons = usage?.usedLessons ?? Math.max(0, Number(latest.startingUsedLessons ?? 0));
     const remainingLessons =
       usage?.remainingLessons ??
-      (totalLessons != null ? Math.max(0, totalLessons - usedLessons) : undefined);
+      (totalLessons != null ? totalLessons - usedLessons : undefined);
     return {
       packageName: String(latest.lessonPackageName ?? latest.description ?? 'Özel Ders Paketi').trim() || 'Özel Ders Paketi',
       branchOffice: String(latest.lessonBranchOffice ?? '').trim(),
@@ -1832,7 +1835,7 @@ const StudentDetail: React.FC<{
           : 0;
 
     // Calculate active dues debt up to current month (excluding future months)
-    const currentMonth = new Date().getMonth() + 1; // 1-indexed
+    const currentMonth = lastDueMonthOfYear(calendarYearForDerived);
     let activeDuesDebt = 0;
     if (student.status !== 'inactive' && student.registrationType !== 'package' && !student.isScholarshipStudent) {
       for (let m = 1; m <= 12; m++) {
@@ -1847,11 +1850,20 @@ const StudentDetail: React.FC<{
       }
     }
 
-    return { status, duesState, monthlyFee, year, totalAttendance, attendanceRate, totalPaidThisYear, expectedThisYear, duesDebt, paidMonthsSummary, activeDuesDebt };
+    // Yılbaşından sonra geçen yılın borcu gözden kaybolmasın
+    const previousYearDebt = computeDuesFinanceSummary(
+      student,
+      calendarYearForDerived - 1,
+      duesPaidByMonthForYear(studentTransactions, student.id, calendarYearForDerived - 1),
+      trainingGroups,
+      disciplineBranches,
+    ).activeDuesDebt;
+
+    return { previousYearDebt, status, duesState, monthlyFee, year, totalAttendance, attendanceRate, totalPaidThisYear, expectedThisYear, duesDebt, paidMonthsSummary, activeDuesDebt };
   }, [student, studentAttendances, studentTransactions, calendarYearForDerived, trainingGroups, disciplineBranches]);
 
-  /** Takvimde gösterilen yıl (mevcut yıl); aidat takvimi bu yıla göre doldurulur */
-  const calendarYear = new Date().getFullYear();
+  /** Takvimde gösterilen yıl; aidat takvimi ve aidat tahsilatı bu yıla göre işler */
+  const [calendarYear, setCalendarYear] = useState(() => new Date().getFullYear());
 
   /** Takvim yılı için aylık aidat toplamları: ay numarası (1-12) -> toplam tutar (gerçek işlemlerden) */
   // Dönem (açıklamadaki "Ekim 2026 aidat") esas alınır; tahsilat tarihi değil.
@@ -2079,9 +2091,9 @@ const StudentDetail: React.FC<{
         {/* Left side: Avatar + Info */}
         <div className="lg:col-span-2 flex items-center gap-4 sm:gap-6 min-w-0 w-full">
           <div className="relative shrink-0">
-            <div className="w-16 h-16 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-2xl bg-gradient-to-br from-indigo-500/30 to-violet-500/30 border-2 border-white/20 flex items-center justify-center text-lg sm:text-3xl font-black text-white shadow-2xl overflow-hidden backdrop-blur-sm">
+            <PhotoLightbox src={displayablePhotoUrl(student.photoUrl)} alt={student.name} className="w-16 h-16 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-2xl bg-gradient-to-br from-indigo-500/30 to-violet-500/30 border-2 border-white/20 flex items-center justify-center text-lg sm:text-3xl font-black text-white shadow-2xl overflow-hidden backdrop-blur-sm">
               <ImageWithFallback src={student.photoUrl} alt={student.name} className="w-full h-full object-cover" fallback={<span className="bg-gradient-to-br from-indigo-400 to-violet-400 bg-clip-text text-transparent">{initials(student.name)}</span>} />
-            </div>
+            </PhotoLightbox>
             {/* Status dot on Avatar */}
             <span className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full border-4 border-slate-900 flex items-center justify-center ${derived.status === 'active' ? 'bg-emerald-400' : 'bg-rose-400'}`} />
           </div>
@@ -2334,6 +2346,8 @@ const StudentDetail: React.FC<{
   subtitle={
     student.status === 'inactive'
       ? 'Öğrenci pasif — aidatlar donduruldu'
+      : derived.previousYearDebt > 0
+        ? `${calendarYearForDerived} borcu${derived.activeDuesDebt > 0 ? '' : ' yok'} · ${calendarYearForDerived - 1} yılından kalan: ₺${derived.previousYearDebt.toLocaleString('tr-TR')}`
       : derived.duesState === 'scholarship'
         ? 'Aidat ödemesi yok'
         : derived.duesState === 'package'
@@ -2344,7 +2358,7 @@ const StudentDetail: React.FC<{
               ? `Ödemeler tamamlandı · Toplam: ₺${Number(derived.totalPaidThisYear).toLocaleString('tr-TR')}`
               : 'Ödeme bulunmamaktadır'
   }
-  accent={student.status === 'inactive' ? 'slate' : derived.activeDuesDebt > 0 ? 'rose' : 'emerald'}
+  accent={student.status === 'inactive' ? 'slate' : derived.activeDuesDebt > 0 || derived.previousYearDebt > 0 ? 'rose' : 'emerald'}
 />
 {financePrivateLessonSummary ? (
   <StatTile
@@ -2362,7 +2376,7 @@ const StudentDetail: React.FC<{
             : `Kalan ${financePrivateLessonSummary.remainingLessons} ders`)
         : 'Kalan ders bilgisi yok'
     }
-    accent={financePrivateLessonSummary.remainingLessons === 0 ? 'amber' : 'emerald'}
+    accent={(financePrivateLessonSummary.remainingLessons ?? 1) < 0 ? 'rose' : financePrivateLessonSummary.remainingLessons === 0 ? 'amber' : 'emerald'}
   />
 ) : null}
  <StatTile icon={<Users className="w-5 h-5" />} title="Toplam Devam" value={derived.totalAttendance} accent="violet" />
@@ -2385,6 +2399,10 @@ const StudentDetail: React.FC<{
   </div>
  </div>
  </div>
+ <div className="flex items-center gap-2 w-full sm:w-auto">
+ {student.registrationType !== 'package' && (
+   <YearSwitcher year={calendarYear} {...duesYearRange(student)} onChange={setCalendarYear} />
+ )}
  {student.registrationType !== 'package' && !student.isScholarshipStudent && (
  <button
  type="button"
@@ -2401,6 +2419,7 @@ const StudentDetail: React.FC<{
  <Wallet className="w-4 h-4" /> Aidat Al
  </button>
  )}
+ </div>
  </div>
 {student.registrationType === 'package' ? (
   <div className="p-3 sm:p-6">
@@ -2569,6 +2588,9 @@ className="min-w-[120px] px-3 py-2 rounded-lg bg-slate-800 border border-slate-6
 </select>
 </div>
 </div>
+<p className="mt-3 text-xs text-slate-400 leading-relaxed">
+  Mesajlar o ayın aidatı ödenmemişse sabah 10:00'da gider. Göndermek için yönetici panelinde WhatsApp → Bildirim Kanalları → Aidat bölümünden kanal seçilmelidir; başlangıçta kapalıdır.
+</p>
 </div>
  )}
  </div>
@@ -3268,7 +3290,7 @@ className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-violet-600 h
                <span className="font-mono font-bold text-amber-100">
                  {showLoginSecrets ? (parentLoginSecret(student).pin || '—') : '••••'}
                </span>
-               {parentLoginSecret(student).fallback && parentLoginSecret(student).pin ? <span className="text-slate-500"> (telefon son 4)</span> : null}
+               {parentLoginSecret(student).fallback && parentLoginSecret(student).pin ? <span className="text-slate-500"> (ilk giriş, şifre belirlenmedi)</span> : null}
              </div>
            </div>
            <div className="rounded-lg border border-indigo-500/25 bg-indigo-500/10 p-3">
@@ -3438,7 +3460,7 @@ className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-violet-600 h
              className="w-full px-4 py-2.5 rounded-lg bg-slate-800 border border-slate-600 text-white text-sm font-medium"
            >
              {MONTHS_TR.map((m, i) => (
-               <option key={m} value={i + 1}>{m}</option>
+               <option key={m} value={i + 1}>{m} {calendarYear}</option>
              ))}
            </select>
          </div>
@@ -4231,7 +4253,7 @@ className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-violet-600 h
             </div>
             <div>
               <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Su An Kalan Ders</label>
-              <input type="number" min="0" value={editTxnRemainingLessons} onChange={(e) => setEditTxnRemainingLessons(e.target.value)} className="w-full px-4 py-2.5 rounded-lg bg-slate-800 border border-slate-600 text-white text-sm font-medium" placeholder="3" />
+              <input type="number" value={editTxnRemainingLessons} onChange={(e) => setEditTxnRemainingLessons(e.target.value)} className="w-full px-4 py-2.5 rounded-lg bg-slate-800 border border-slate-600 text-white text-sm font-medium" placeholder="3" />
               <p className="mt-1 text-[10px] text-slate-500">
                 Sistemde islenen: {trackedUsage?.attendanceUsedLessons ?? 0} ders. Buraya 3 yazarsan gorunum 3/{editTxnLessonCount || trackedUsage?.totalLessons || 0} olur.
               </p>
@@ -4264,11 +4286,11 @@ className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-violet-600 h
               const lessonCountRaw = isPrivateLessonSale && editTxnLessonCount.trim() ? Number(editTxnLessonCount) : NaN;
               const lessonCount = isPrivateLessonSale && !Number.isNaN(lessonCountRaw) && lessonCountRaw >= 0 ? Math.round(lessonCountRaw) : undefined;
               const attendanceUsedLessons = trackedUsage?.attendanceUsedLessons ?? 0;
-              const maxRemainingNow = lessonCount != null ? Math.max(0, lessonCount - attendanceUsedLessons) : undefined;
+              const maxRemainingNow = lessonCount != null ? lessonCount - attendanceUsedLessons : undefined;
               const remainingRaw = isPrivateLessonSale && editTxnRemainingLessons.trim() ? Number(editTxnRemainingLessons) : NaN;
               const currentRemainingLessons =
                 maxRemainingNow != null
-                  ? (!Number.isNaN(remainingRaw) && remainingRaw >= 0
+                  ? (!Number.isNaN(remainingRaw)
                       ? Math.min(Math.round(remainingRaw), maxRemainingNow)
                       : maxRemainingNow)
                   : undefined;
@@ -4732,12 +4754,12 @@ const EditStudentModal: React.FC<{
                   <div>
                     <label className={labelCls}>Veli PIN / Şifre</label>
                     <div className="relative">
-                      <input type={showPassword ? 'text' : 'password'} value={fields.parentPin || ''} onChange={e => setFields(f => ({ ...f, parentPin: e.target.value }))} placeholder="Opsiyonel" className={inputCls + ' pr-10'} />
+                      <input type={showPassword ? 'text' : 'password'} value={fields.parentPin || ''} onChange={e => setFields(f => ({ ...f, parentPin: e.target.value }))} placeholder="Veli belirleyecek" className={inputCls + ' pr-10'} />
                       <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 transition-colors">
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
-                    <div className="text-[9px] text-slate-500 mt-1">Boş bırakılırsa telefon son 4 hane ile giriş yapılabilir</div>
+                    <div className="text-[9px] text-slate-500 mt-1">Veli şifresini unutursa boşaltıp kaydedin: ilk girişte telefonun son 4 hanesini yazıp yeni şifresini belirler</div>
                   </div>
                 </div>
                 <div>

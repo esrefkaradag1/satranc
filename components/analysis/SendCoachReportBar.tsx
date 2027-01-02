@@ -1,14 +1,11 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Check, Copy, GraduationCap, MessageCircle, Send, Users } from 'lucide-react';
+import { Check, Copy, FileDown, GraduationCap, MessageCircle, Send, Users } from 'lucide-react';
 import { useApp } from '../../AppContext';
 import type { CoachAiReport, Student } from '../../types';
-import {
-  buildCoachReportClipboardText,
-  buildCoachReportWhatsAppMessage,
-  getStudentParentPhone,
-} from '../../lib/coachReportShare';
-import { sendWhatsAppMessage } from '../../services/whatsappClient';
-import { isStudentNotificationsEnabled } from '../../lib/studentNotificationUtils';
+import { buildCoachReportClipboardText, getStudentParentPhone } from '../../lib/coachReportShare';
+import type { ReportDoc } from '../../lib/reportPdf';
+import { aiReportBlocks } from '../../lib/reports';
+import { useReportPdf } from '../reports/useReportPdf';
 
 interface SendCoachReportBarProps {
   student: Student;
@@ -26,6 +23,7 @@ export const SendCoachReportBar: React.FC<SendCoachReportBarProps> = ({
   skillSnapshot,
 }) => {
   const { addCoachAiReport, showToast } = useApp();
+  const { busy, download, sendToParent } = useReportPdf();
   const [copied, setCopied] = useState(false);
   const parentPhone = useMemo(() => getStudentParentPhone(student), [student]);
 
@@ -56,60 +54,26 @@ export const SendCoachReportBar: React.FC<SendCoachReportBarProps> = ({
     [addCoachAiReport, student, summary, eksiklikler, hamleler, skillSnapshot, showToast]
   );
 
-  const sendWhatsAppToParent = useCallback(() => {
-    if (!isStudentNotificationsEnabled(student)) {
-      showToast('Pasif öğrencilere mesaj gönderilmez.', 'warning');
-      return;
-    }
-    if (!parentPhone) {
-      showToast('Veli telefon numarası bulunamadı. Öğrenci profilini güncelleyin.', 'warning');
-      return;
-    }
-    void (async () => {
-      const now = new Date().toISOString();
-      const title = `Kapsamlı AI Analizi · ${new Date().toLocaleDateString('tr-TR')}`;
-      const msg = buildCoachReportWhatsAppMessage(student, {
-        title,
-        summary,
-        eksiklikler,
-        hamleler,
-        createdAt: now,
-      });
-      const r = await sendWhatsAppMessage({
-        phone: parentPhone,
-        message: msg,
-        studentId: student.id,
-        studentName: student.name,
-        branchOffice: student.branchOffice,
-        studentStatus: student.status,
-        openManualFallback: false,
-      });
-      addCoachAiReport({
-        studentId: student.id,
-        createdAt: now,
-        title,
-        summary,
-        eksiklikler,
-        hamleler,
-        skillSnapshot: skillSnapshot as NonNullable<CoachAiReport['skillSnapshot']> | undefined,
-        publishedToParent: true,
-      });
-      if (r.ok && r.mode === 'api') {
-        showToast('Rapor veliye WhatsApp ile gönderildi.', 'success');
-      } else {
-        showToast(r.error || 'WhatsApp gönderilemedi.', 'error');
-      }
-    })();
-  }, [
-    parentPhone,
-    student,
-    summary,
-    eksiklikler,
-    hamleler,
-    skillSnapshot,
-    showToast,
-    addCoachAiReport,
-  ]);
+  const pdfDoc = (): ReportDoc => ({
+    title: 'Satranç Gelişim Raporu',
+    subtitle: [student.name, new Date().toLocaleDateString('tr-TR'), student.group].filter(Boolean).join(' · '),
+    blocks: aiReportBlocks({ summary, eksiklikler, hamleler }),
+  });
+  const pdfName = `${student.name} Gelişim Raporu`;
+
+  const sendWhatsAppToParent = async () => {
+    if (!(await sendToParent(student, pdfDoc(), pdfName))) return;
+    addCoachAiReport({
+      studentId: student.id,
+      createdAt: new Date().toISOString(),
+      title: `Kapsamlı AI Analizi · ${new Date().toLocaleDateString('tr-TR')}`,
+      summary,
+      eksiklikler,
+      hamleler,
+      skillSnapshot: skillSnapshot as CoachAiReport['skillSnapshot'],
+      publishedToParent: true,
+    });
+  };
 
   const copyReport = useCallback(async () => {
     const text = buildCoachReportClipboardText(student, {
@@ -162,11 +126,21 @@ export const SendCoachReportBar: React.FC<SendCoachReportBarProps> = ({
         </button>
         <button
           type="button"
-          onClick={sendWhatsAppToParent}
+          onClick={() => void sendWhatsAppToParent()}
+          disabled={!!busy}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
         >
           <MessageCircle className="w-4 h-4" />
-          Veliye WhatsApp
+          {busy === 'whatsapp' ? 'Gönderiliyor…' : "Veliye WhatsApp'tan PDF gönder"}
+        </button>
+        <button
+          type="button"
+          onClick={() => void download(pdfDoc(), pdfName)}
+          disabled={!!busy}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 text-xs font-bold transition-colors disabled:opacity-50"
+        >
+          <FileDown className="w-4 h-4" />
+          PDF indir
         </button>
         <button
           type="button"

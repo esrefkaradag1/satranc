@@ -260,7 +260,8 @@ export function computePrivateLessonBalance(
   return {
     totalLessons,
     usedLessons,
-    remainingLessons: Math.max(0, totalLessons - usedLessons),
+    // Paket bitince alınan yoklama eksi bakiye olarak görünür; yeni pakette düşülür
+    remainingLessons: totalLessons - usedLessons,
     attendanceUsedLessons,
     startingUsedLessons,
     carriedInLessons,
@@ -371,7 +372,7 @@ export function getPreviousPrivateLessonRemaining(
     studentId,
     allSalesNewestFirst.length > 0 ? allSalesNewestFirst : undefined,
   );
-  return Math.max(0, total - starting - usedBefore);
+  return total - starting - usedBefore;
 }
 
 function packageIdentityKey(sale: PrivateLessonSaleRef): string {
@@ -504,7 +505,7 @@ export function buildPrivateLessonUsageById(
     if (seenLatest.has(key)) {
       map.set(String(sale.id), {
         ...balance,
-        transferredOutLessons: balance.remainingLessons,
+        transferredOutLessons: Math.max(0, balance.remainingLessons),
         remainingLessons: 0,
         transferredOut: true,
       });

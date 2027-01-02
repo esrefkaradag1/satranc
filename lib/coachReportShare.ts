@@ -20,43 +20,6 @@ export function getParentDisplayName(student: Student): string {
   );
 }
 
-function truncateBlock(text: string, maxLen: number): string {
-  const clean = stripMarkdownBold(text).replace(/\s+/g, ' ').trim();
-  if (clean.length <= maxLen) return clean;
-  return `${clean.slice(0, maxLen - 1)}…`;
-}
-
-export function buildCoachReportWhatsAppMessage(
-  student: Student,
-  report: Pick<CoachAiReport, 'summary' | 'eksiklikler' | 'hamleler' | 'title' | 'createdAt'>
-): string {
-  const date = new Date(report.createdAt).toLocaleDateString('tr-TR', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
-  const parentName = getParentDisplayName(student);
-  return [
-    `Merhaba ${parentName},`,
-    '',
-    `${student.name} için satranç gelişim raporu (${date}):`,
-    '',
-    `📋 ${report.title}`,
-    '',
-    truncateBlock(report.summary, 280),
-    '',
-    '⚠️ Eksiklikler:',
-    truncateBlock(report.eksiklikler, 520),
-    '',
-    '✅ Çalışma planı:',
-    truncateBlock(report.hamleler, 520),
-    '',
-    'Detaylı rapor öğrenci/veli panelinde «Analizler» sekmesinde.',
-    '',
-    'İyi çalışmalar.',
-  ].join('\n');
-}
-
 export function buildCoachReportClipboardText(
   student: Student,
   report: Pick<CoachAiReport, 'summary' | 'eksiklikler' | 'hamleler' | 'title' | 'createdAt'>

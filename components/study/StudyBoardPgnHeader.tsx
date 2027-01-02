@@ -26,18 +26,25 @@ function playerForEdge(
 function PlayerLabel({
   title,
   name,
+  white,
 }: {
   title: string | null;
   name: string | null;
+  white: boolean;
 }) {
   if (!title && !name) return null;
   return (
-    <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 min-w-0">
+    <div className="flex items-center gap-2 min-w-0">
+      <span
+        className={`w-2.5 h-2.5 rounded-full shrink-0 border ${white ? 'bg-white border-white' : 'bg-slate-950 border-slate-400'}`}
+        role="img"
+        aria-label={white ? 'Beyaz' : 'Siyah'}
+      />
       {title ? (
-        <span className="text-[#e6912c] font-bold truncate max-w-full">{title}</span>
+        <span className="text-amber-300 font-bold shrink-0">{title}</span>
       ) : null}
       {name ? (
-        <span className="text-slate-200 font-medium truncate max-w-full">{name}</span>
+        <span className="text-slate-100 font-semibold truncate min-w-0">{name}</span>
       ) : null}
     </div>
   );
@@ -53,11 +60,9 @@ export const StudyBoardPgnHeader: React.FC<Props> = ({
   const player = playerForEdge(display, boardOrientation, edge);
   if (!player.title && !player.name) return null;
 
-  const borderClass = variant === 'player-top' ? 'border-b border-white/5' : 'border-t border-white/5';
-
   return (
-    <div className={`flex items-center min-w-0 px-2 py-1.5 bg-[#262421] ${borderClass} text-[12px] leading-tight ${className}`}>
-      <PlayerLabel title={player.title} name={player.name} />
+    <div className={`flex items-center min-w-0 px-1 py-1.5 text-[13px] leading-tight ${className}`}>
+      <PlayerLabel title={player.title} name={player.name} white={(edge === 'top') === (boardOrientation === 'black')} />
     </div>
   );
 };

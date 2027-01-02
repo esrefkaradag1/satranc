@@ -3309,7 +3309,7 @@ const StudyPage: React.FC = () => {
             <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3">İZİN AYARLARI</p>
             <div className="grid grid-cols-2 gap-3">
               <Sel label="Sohbet" value={studyDraft.chat} onChange={v => setStudyDraft(d => d ? { ...d, chat: v as any } : d)} options={[['everyone', 'Herkes'], ['members', 'Sadece Üyeler']]} />
-              <Sel label="Bilgisayar Analizi" value={studyDraft.computerAnalysis} onChange={v => setStudyDraft(d => d ? { ...d, computerAnalysis: v as any } : d)} options={[['everyone', 'Herkes'], ['members', 'Sadece Üyeler'], ['none', 'Kapalı']]} />
+              <Sel label="Bilgisayar Analizi" value={studyDraft.computerAnalysis} onChange={v => setStudyDraft(d => d ? { ...d, computerAnalysis: v as any } : d)} options={[['everyone', 'Herkes'], ['members', 'Sadece Üyeler'], ['none', 'Kapalı (biten maç hariç)']]} />
               {studyDraft.computerAnalysis !== 'none' && studyDraft.chapters.length > 0 ? (
                 <Sel label="Değerlendirme Çubuğu (Öğrenci)" value={studyEvalBarMode(studyDraft)} onChange={v => setStudyDraft(d => d ? { ...d, chapters: withStudyEvalBarMode(d.chapters, v as StudyEvalBarMode) } : d)} options={[['afterGame', 'Maç Bitince'], ['always', 'Her Zaman'], ['off', 'Kapalı']]} />
               ) : null}
@@ -4469,7 +4469,7 @@ const StudyPage: React.FC = () => {
                     display={boardPgnDisplay}
                     boardOrientation={boardOrientation}
                     variant="player-top"
-                    className="w-full overflow-hidden border-x border-white/5"
+                    className="w-full"
                   />
                 ) : null}
                 <ChessBoardFrame
@@ -4665,7 +4665,7 @@ const StudyPage: React.FC = () => {
                     display={boardPgnDisplay}
                     boardOrientation={boardOrientation}
                     variant="player-bottom"
-                    className="w-full rounded-b-lg overflow-hidden border border-white/5 border-t-0"
+                    className="w-full"
                   />
                 ) : null}
               </div>

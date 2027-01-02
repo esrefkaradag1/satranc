@@ -20,15 +20,12 @@ import {
 import { useApp } from '../AppContext';
 import { canShowStudentCounts } from '../lib/studentCountVisibility';
 import Sidebar from './Sidebar';
-import { clubNavForPermissions, isClubPanelTabAllowed, clubSidebarTabFor, clubPreferredStudentListTab, defaultPermissionsForRole, sanitizeCoachGrantPermissions, permissionSetsEqual, coachPermissionSummary } from '../lib/rolePermissions';
+import { clubNavForPermissions, isClubPanelTabAllowed, clubSidebarTabFor, clubPreferredStudentListTab, defaultPermissionsForRole, sanitizePermissionsForRole, permissionSetsEqual, coachPermissionSummary } from '../lib/rolePermissions';
 import { CoachPermissionsPicker } from './club/CoachPermissionsPicker';
 import { readPanelHash, writePanelHash } from '../lib/panelRouting';
 import StudentAdd from './StudentAdd';
 import Finance from './Finance';
-import Security from './Security';
-import RoleManagement from './roles/RoleManagement';
 import AccountDropdown, { type AccountDropdownItem } from './ui/AccountDropdown';
-import CorporateStructure from './CorporateStructure';
 import Tournaments from './Tournaments';
 import ClubProfile from './club/ClubProfile';
 import ClubDashboard from './club/ClubDashboard';
@@ -45,6 +42,8 @@ import LeaderboardPage from './leaderboard/LeaderboardPage';
 import Homework from './Homework';
 import ChessBoard from './ChessBoard';
 import WorksheetPage from './worksheet/WorksheetPage';
+import UkdCalculatorPage from './ukd/UkdCalculatorPage';
+import ReportsPage from './reports/ReportsPage';
 import StudyPage from './StudyPage';
 import LiveLesson from './LiveLesson';
 import Curriculum from './Curriculum';
@@ -82,6 +81,7 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
     appRoles,
     rolePermissionMap,
     createAppRole,
+    coaches: allCoaches,
     setRolePermissions,
     showToast,
     confirmDialog,
@@ -95,15 +95,18 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
 
   const showStudentCounts = canShowStudentCounts(auth);
 
-  const defaultClubTab = authPermissions.has('dashboard')
-    ? 'dashboard'
-    : [...authPermissions][0] || 'dashboard';
+  const defaultClubTab = 'dashboard';
+  /** Rolü atanmamış antrenörün gerçekte aldığı izinler (Rol Yönetimi'ndeki "Antrenör" rolü). */
+  const defaultCoachPermissions = useMemo(
+    () => sanitizePermissionsForRole('coach', rolePermissionMap['role-coach'] ?? defaultPermissionsForRole('coach')),
+    [rolePermissionMap],
+  );
 
   const studentListTab = useMemo(
     () => clubPreferredStudentListTab(authPermissions),
     [authPermissions],
   );
-  const studentAddTab = authPermissions.has('student-add') ? 'student-add' : studentListTab;
+  const studentAddTab = 'student-add';
 
   const isClubTabAllowed = useCallback(
     (tab: string) => isClubPanelTabAllowed(authPermissions, tab),
@@ -115,7 +118,7 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(initialHash.studentId);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarDesktopExpanded, setSidebarDesktopExpanded] = useState(true);
-  const sidebarIconOnlyDefault = activeTab === 'lessons';
+  const sidebarIconOnlyDefault = activeTab === 'lessons' || activeTab === 'homework';
 
   const setActiveTab = useCallback(
     (tab: string, studentId?: string | null) => {
@@ -143,6 +146,7 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
       }
       const safe = isClubTabAllowed(tab) ? tab : defaultClubTab;
       setActiveTabRaw(safe);
+      if (safe !== tab) writePanelHash(safe, null); // izinsiz adres çubukta kalmasın
       if (studentId !== null) setSelectedStudentId(studentId);
       else if (safe !== 'student-detail') setSelectedStudentId(null);
     };
@@ -189,6 +193,7 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
 
   const [studentSearch, setStudentSearch] = useState('');
   const [showCoachModal, setShowCoachModal] = useState(false);
+  const [savingCoach, setSavingCoach] = useState(false);
   const [editingCoach, setEditingCoach] = useState<Coach | null>(null);
   const [showStudentModal, setShowStudentModal] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
@@ -234,30 +239,30 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
       phone: '',
       email: '',
       password: '',
-      permissions: defaultPermissionsForRole('coach'),
+      permissions: defaultCoachPermissions,
     });
     setEditingCoach(null);
     setShowCoachPassword(false);
   };
 
   const loadCoachPermissions = useCallback(
-    (coach: Coach) => {
-      const rid = coach.roleId;
-      if (rid && rolePermissionMap[rid]?.length) {
-        return sanitizeCoachGrantPermissions(rolePermissionMap[rid]);
-      }
-      return defaultPermissionsForRole('coach');
-    },
-    [rolePermissionMap],
+    (coach: Coach) =>
+      (coach.roleId && rolePermissionMap[coach.roleId]
+        ? sanitizePermissionsForRole('coach', rolePermissionMap[coach.roleId])
+        : defaultCoachPermissions),
+    [rolePermissionMap, defaultCoachPermissions],
   );
 
   const isDedicatedCoachRole = useCallback(
     (roleId?: string) => {
       if (!roleId || roleId === 'role-coach') return false;
       const role = appRoles.find((r) => r.id === roleId);
-      return !!role && role.panel === 'coach' && !role.isSystem;
+      // Birden fazla antrenörün kullandığı rol yerinde değiştirilmez; diğerleri de etkilenirdi.
+      return (
+        !!role && role.panel === 'coach' && !role.isSystem && allCoaches.filter((c) => c.roleId === roleId).length <= 1
+      );
     },
-    [appRoles],
+    [appRoles, allCoaches],
   );
 
   const resetStudentForm = () => {
@@ -291,25 +296,25 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
     setShowCoachModal(true);
   };
 
-  const resolveCoachRoleId = async (name: string, perms: string[]): Promise<string | undefined> => {
-    const defaultPerms = defaultPermissionsForRole('coach');
-    if (permissionSetsEqual(perms, defaultPerms)) return undefined;
-
+  /** `false`: rol kaydedilemedi (uyarı gösterildi), antrenör kaydı yapılmamalı. */
+  const resolveCoachRoleId = async (name: string, perms: string[]): Promise<string | undefined | false> => {
     const existingId = editingCoach?.roleId;
+    if (existingId && permissionSetsEqual(perms, loadCoachPermissions(editingCoach))) return existingId;
+    if (permissionSetsEqual(perms, defaultCoachPermissions)) return undefined;
     if (existingId && isDedicatedCoachRole(existingId)) {
-      await setRolePermissions(existingId, perms);
-      return existingId;
+      return (await setRolePermissions(existingId, perms)) ? existingId : false;
     }
-
-    const role = createAppRole({
-      name: `${name.trim().slice(0, 48)} · ${branch}`,
-      panel: 'coach',
-      description: `${branch} kulübü antrenör yetkileri`,
-      color: '#f59e0b',
-      isSystem: false,
-    });
-    await setRolePermissions(role.id, perms);
-    return role.id;
+    const role = await createAppRole(
+      {
+        name: `${name.trim().slice(0, 48)} · ${branch}`,
+        panel: 'coach',
+        description: `${branch} kulübü antrenör yetkileri`,
+        color: '#f59e0b',
+        isSystem: false,
+      },
+      perms,
+    );
+    return role ? role.id : false;
   };
 
   const handleCoachSubmit = async (e: React.FormEvent) => {
@@ -322,8 +327,12 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
       showToast('Yeni antrenör için giriş şifresi zorunludur.', 'warning');
       return;
     }
-    const perms = sanitizeCoachGrantPermissions(coachForm.permissions);
+    const perms = sanitizePermissionsForRole('coach', coachForm.permissions);
+    if (savingCoach) return;
+    setSavingCoach(true);
     const roleId = await resolveCoachRoleId(name, perms);
+    setSavingCoach(false);
+    if (roleId === false) return;
 
     const payload: Omit<Coach, 'id'> = {
       name,
@@ -331,6 +340,7 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
       phone: coachForm.phone.trim() || undefined,
       email: email || undefined,
       roleId,
+      clubId: club?.id ?? clubId,
     };
     if (password) payload.password = password;
     if (editingCoach) {
@@ -367,7 +377,7 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
   const handleStudentSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const name = studentForm.name.trim();
-    const parentName = studentForm.parentName.trim() || 'Veli';
+    const parentName = studentForm.parentName.trim();
     const parentPhone = onlyDigits(studentForm.parentPhone);
     if (!name) return;
 
@@ -636,9 +646,7 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
       case 'bulk-actions':
         return (
           <StudentList
-            onAddNew={() => {
-              if (isClubTabAllowed('student-add')) setActiveTab('student-add');
-            }}
+            onAddNew={isClubTabAllowed('student-add') ? () => setActiveTab('student-add') : undefined}
             onViewDetail={(id) => {
               setActiveTab('student-detail', id);
             }}
@@ -693,10 +701,12 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
             clubSlug={club ? getClubApplicationSlug(club) : undefined}
           />
         );
-      case 'corporate':
-        return <CorporateStructure />;
       case 'analysis':
         return <Analysis />;
+      case 'ukd-hesapla':
+        return <UkdCalculatorPage />;
+      case 'reports':
+        return <ReportsPage />;
       case 'gallery':
         return <Gallery />;
       case 'messages':
@@ -721,10 +731,6 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
         return <Curriculum />;
       case 'inventory':
         return <Inventory />;
-      case 'security':
-        return <Security />;
-      case 'roles':
-        return <RoleManagement />;
 
       default:
         return null;
@@ -745,7 +751,7 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
       icon: <User className="w-5 h-5" />,
       onClick: () => setActiveTab('profile'),
     },
-  ];
+  ].filter((item) => isClubTabAllowed(item.id));
 
   return (
     <div className={`flex min-h-screen transition-colors duration-500 dark bg-[#020617] text-slate-100 min-w-0 app-ui-scale${
@@ -909,6 +915,7 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
               </div>
               <CoachPermissionsPicker
                 value={coachForm.permissions}
+                defaultKeys={defaultCoachPermissions}
                 onChange={(permissions) => setCoachForm((f) => ({ ...f, permissions }))}
               />
               <div className="flex gap-2 pt-2">
@@ -922,8 +929,8 @@ const ClubPanel: React.FC<ClubPanelProps> = ({ branch, clubId, onLogout }) => {
                 >
                   İptal
                 </button>
-                <button type="submit" className="flex-1 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm">
-                  {editingCoach ? 'Kaydet' : 'Ekle'}
+                <button type="submit" disabled={savingCoach} className="flex-1 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold text-sm">
+                  {savingCoach ? 'Kaydediliyor…' : editingCoach ? 'Kaydet' : 'Ekle'}
                 </button>
               </div>
             </form>

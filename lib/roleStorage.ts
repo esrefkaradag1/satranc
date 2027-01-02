@@ -2,10 +2,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AppRole } from '../types';
 import { getServiceSupabase, isSupabaseBackend, supabase } from '../services/supabase';
 import {
-  PERMISSION_CATALOG,
+  ROLE_PERMISSIONS_VERSION_KEY,
   SYSTEM_ROLE_SEEDS,
   buildDefaultRolePermissionMap,
   defaultPermissionsForRole,
+  resolveStoredPermissions,
+  systemRoleIdForPanel,
 } from './rolePermissions';
 
 const ROLES_KEY = 'netchess_app_roles';
@@ -100,23 +102,19 @@ export async function fetchRolesFromSupabase(): Promise<{ roles: AppRole[]; perm
   }
 
   const roles = (rolesRes.data as Record<string, unknown>[]).map(dbToRole);
-  const permissions: RolePermissionMap = {};
-  const permRows = (permsRes.data ?? []) as { role_id: string; perm_key: string }[];
-
-  for (const row of permRows) {
-    if (!permissions[row.role_id]) permissions[row.role_id] = [];
-    permissions[row.role_id].push(row.perm_key);
+  const stored: RolePermissionMap = {};
+  for (const row of (permsRes.data ?? []) as { role_id: string; perm_key: string }[]) {
+    (stored[row.role_id] ??= []).push(row.perm_key);
   }
 
-  for (const role of roles) {
-    const hasDbRows = permRows.some((r) => r.role_id === role.id);
-    if (hasDbRows) {
-      if (!permissions[role.id]) permissions[role.id] = [];
-    } else if (role.isSystem) {
-      permissions[role.id] = defaultPermissionsForRole(role.slug);
-    } else {
-      permissions[role.id] = [];
-    }
+  // Sistem rolleri önce: izni hiç kaydedilmemiş özel rol, panelinin sistem rolünü izler.
+  const permissions: RolePermissionMap = {};
+  for (const role of [...roles].sort((a, b) => Number(b.isSystem) - Number(a.isSystem))) {
+    permissions[role.id] = resolveStoredPermissions(
+      role,
+      stored[role.id] ?? [],
+      permissions[systemRoleIdForPanel(role.panel)] ?? defaultPermissionsForRole(role.panel),
+    );
   }
 
   return { roles, permissions };
@@ -138,12 +136,45 @@ export async function deleteRoleFromSupabase(roleId: string): Promise<{ ok: bool
   const sb = getRolesClient();
   if (!sb) return { ok: false, error: 'Supabase bağlantısı yok' };
 
+  // Rolü kullananlar varsayılan role döner (yabancı anahtar silmeyi engellemesin).
+  for (const table of ['coaches', 'clubs']) {
+    const { error: clearErr } = await sb.from(table).update({ role_id: null }).eq('role_id', roleId);
+    if (clearErr) return { ok: false, error: clearErr.message };
+  }
+
   const { error } = await sb.from('app_roles').delete().eq('id', roleId);
   if (error) {
     console.error('[roles] delete failed:', error.message);
     return { ok: false, error: error.message };
   }
   return { ok: true };
+}
+
+/** Antrenör veya kulübe rol atar; `undefined` varsayılan role döndürür. */
+export async function assignRoleInSupabase(
+  target: 'coach' | 'club',
+  id: string,
+  roleId: string | undefined,
+): Promise<{ ok: boolean; error?: string }> {
+  const sb = getRolesClient();
+  if (!sb) return { ok: false, error: 'Supabase bağlantısı yok' };
+  const { data, error } = await sb
+    .from(target === 'coach' ? 'coaches' : 'clubs')
+    .update({ role_id: roleId ?? null })
+    .eq('id', id)
+    .select('id');
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: 'Kayıt bulunamadı veya yazma izni yok' };
+  return { ok: true };
+}
+
+/** Oturumdaki antrenör/kulübün güncel rolü (oturum açıkken yapılan atamayı yakalar). */
+export async function fetchAssignedRoleId(target: 'coach' | 'club', id: string): Promise<string | null | undefined> {
+  const sb = getRolesClient();
+  if (!sb) return undefined;
+  const { data, error } = await sb.from(target === 'coach' ? 'coaches' : 'clubs').select('id,role_id').eq('id', id);
+  if (error || !data?.length) return undefined;
+  return (data[0] as { role_id: string | null }).role_id ?? null;
 }
 
 export async function persistRolePermissionsToSupabase(
@@ -153,18 +184,15 @@ export async function persistRolePermissionsToSupabase(
   const sb = getRolesClient();
   if (!sb) return { ok: false, error: 'Supabase bağlantısı yok' };
 
-  const unique = [...new Set(permKeys.map((k) => String(k).trim()).filter(Boolean))];
+  const unique = [...new Set([...permKeys.map((k) => String(k).trim()).filter(Boolean), ROLE_PERMISSIONS_VERSION_KEY])];
 
-  if (unique.length > 0) {
-    const rows = unique.map((perm_key) => ({ role_id: roleId, perm_key }));
-    const { error } = await sb.from('app_role_permissions').upsert(rows, {
-      onConflict: 'role_id,perm_key',
-      ignoreDuplicates: true,
-    });
-    if (error && !/duplicate key/i.test(error.message)) {
-      console.error('[roles] perm upsert failed:', error.message);
-      return { ok: false, error: error.message };
-    }
+  const { error } = await sb.from('app_role_permissions').upsert(
+    unique.map((perm_key) => ({ role_id: roleId, perm_key })),
+    { onConflict: 'role_id,perm_key', ignoreDuplicates: true },
+  );
+  if (error && !/duplicate key/i.test(error.message)) {
+    console.error('[roles] perm upsert failed:', error.message);
+    return { ok: false, error: error.message };
   }
 
   const { data: existing, error: readErr } = await sb

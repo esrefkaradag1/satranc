@@ -198,7 +198,7 @@ const StudentParentAccessModal: React.FC<Props> = ({ student, onClose, onCopied 
               />
               {!parentPin ? (
                 <p className="text-[11px] text-slate-500">
-                  PIN tanımlı değilse veli, telefon numarasının son 4 hanesi ile giriş yapabilir.
+                  Şifre belirlenmemiş. Veli ilk girişte telefonunun son 4 hanesini yazar ve kendi şifresini belirler.
                 </p>
               ) : null}
             </div>

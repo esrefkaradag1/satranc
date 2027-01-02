@@ -1,9 +1,11 @@
 import React, { useMemo } from 'react';
 import { Calendar, GraduationCap } from 'lucide-react';
+import { YearSwitcher } from '../ui/YearSwitcher';
 import type { DisciplineBranch, Student, TrainingGroup } from '../../types';
 import {
   MONTHS_TR,
   computeDuesFinanceSummary,
+  duesYearRange,
   getDuesMonthCell,
 } from '../../lib/duesCalendarUtils';
 
@@ -27,6 +29,7 @@ type Props = {
   disciplineBranches: DisciplineBranch[];
   privateLessonSummary?: PrivateLessonSummary | null;
   formatDateTR?: (iso?: string) => string;
+  onYearChange?: (year: number) => void;
 };
 
 export const StudentDuesCalendar: React.FC<Props> = ({
@@ -37,6 +40,7 @@ export const StudentDuesCalendar: React.FC<Props> = ({
   disciplineBranches,
   privateLessonSummary,
   formatDateTR,
+  onYearChange,
 }) => {
   const fmt = formatDateTR ?? ((iso?: string) => {
     if (!iso?.trim()) return '—';
@@ -62,7 +66,7 @@ export const StudentDuesCalendar: React.FC<Props> = ({
           <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center border border-indigo-500/30 shrink-0">
             <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-sm font-bold text-white">
               {showAidatCalendar ? 'Aidat Takvimi' : 'Özel Ders Özeti'}
             </div>
@@ -72,17 +76,20 @@ export const StudentDuesCalendar: React.FC<Props> = ({
                 : `${calendarYear} · Ders Paketi`}
             </div>
           </div>
+          {showAidatCalendar && onYearChange ? (
+            <YearSwitcher year={calendarYear} {...duesYearRange(student)} onChange={onYearChange} />
+          ) : null}
         </div>
       </div>
 
       {showAidatCalendar && !student.isScholarshipStudent ? (
         <div className="px-4 sm:px-6 py-4 border-b border-white/[0.06] grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="rounded-xl bg-slate-900/50 border border-slate-700/50 p-3">
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Bu yıl ödenen</p>
+            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">{calendarYear} ödenen</p>
             <p className="mt-1 text-lg font-black text-emerald-400">₺{finance.totalPaidThisYear.toLocaleString('tr-TR')}</p>
           </div>
           <div className="rounded-xl bg-slate-900/50 border border-slate-700/50 p-3">
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Kalan borç</p>
+            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">{calendarYear} kalan borç</p>
             <p className={`mt-1 text-lg font-black ${finance.activeDuesDebt > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
               ₺{finance.activeDuesDebt.toLocaleString('tr-TR')}
             </p>

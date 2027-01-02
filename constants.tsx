@@ -127,6 +127,8 @@ export const NAV_CATEGORIES: NavCategory[] = [
       { id: 'leaderboard', label: 'Lider Tablosu', icon: <Trophy className="w-5 h-5" />, iconColor: 'amber' },
       { id: 'chessduello', label: 'ChessDuello', icon: <Swords className="w-5 h-5" />, iconColor: 'violet' },
       { id: 'analysis', label: 'Analiz & Performans', icon: <BarChart3 className="w-5 h-5" />, iconColor: 'blue-violet' },
+      { id: 'ukd-hesapla', label: 'UKD Hesapla', icon: <Calculator className="w-5 h-5" />, iconColor: 'violet' },
+      { id: 'reports', label: 'Raporlar', icon: <FileText className="w-5 h-5" />, iconColor: 'emerald' },
     ],
   },
   {
@@ -202,6 +204,8 @@ export const COACH_NAV_CATEGORIES: NavCategory[] = [
       { id: 'leaderboard', label: 'Lider Tablosu', icon: <Trophy className="w-5 h-5" />, iconColor: 'amber' },
       { id: 'chessduello', label: 'ChessDuello', icon: <Swords className="w-5 h-5" />, iconColor: 'violet' },
       { id: 'analysis', label: 'Analiz & Performans', icon: <BarChart3 className="w-5 h-5" />, iconColor: 'rose' },
+      { id: 'ukd-hesapla', label: 'UKD Hesapla', icon: <Calculator className="w-5 h-5" />, iconColor: 'violet' },
+      { id: 'reports', label: 'Raporlar', icon: <FileText className="w-5 h-5" />, iconColor: 'emerald' },
     ],
   },
   {
@@ -283,6 +287,8 @@ export const CLUB_NAV_CATEGORIES: NavCategory[] = [
     icon: <TrendingUp className="w-4 h-4" />,
     items: [
       { id: 'chessduello', label: 'ChessDuello', icon: <Swords className="w-5 h-5" />, iconColor: 'violet' },
+      { id: 'ukd-hesapla', label: 'UKD Hesapla', icon: <Calculator className="w-5 h-5" />, iconColor: 'violet' },
+      { id: 'reports', label: 'Raporlar', icon: <FileText className="w-5 h-5" />, iconColor: 'emerald' },
     ],
   },
 ];
@@ -333,6 +339,7 @@ export const STUDENT_NAV_CATEGORIES: NavCategory[] = [
       { id: 'live-lesson', label: 'Canlı Derse Katıl', icon: <Video className="w-5 h-5" />, iconColor: 'violet' },
       { id: 'study', label: 'Çalışma', icon: <BookMarked className="w-5 h-5" />, iconColor: 'teal' },
       { id: 'puzzles', label: 'Ödevler', icon: <Grid className="w-5 h-5" />, iconColor: 'amber' },
+      { id: 'file-homework', label: 'PDF / Dosya Ödevleri', icon: <FileText className="w-5 h-5" />, iconColor: 'rose' },
       { id: 'puzzle-practice', label: 'Bulmaca Çöz', icon: <Target className="w-5 h-5" />, iconColor: 'indigo' },
       { id: 'tournaments', label: 'Turnuvalar', icon: <Trophy className="w-5 h-5" />, iconColor: 'amber' },
     ],

@@ -73,7 +73,9 @@ async function callWhatsAppApi(
   const res = await fetch(`/api/whatsapp?action=${encodeURIComponent(action)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...payload, action, config }),
+    // Ayar kaydında yalnız açıkça verilen alanlar gider. Yerel ayarın tamamı eklenirse
+    // (ör. şablon kaydederken) bayat `enabled:false` sunucudaki gönderimi kapatır.
+    body: JSON.stringify(action === 'settings-save' ? { ...payload, action } : { ...payload, action, config }),
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
@@ -207,6 +209,8 @@ export async function sendWhatsAppMessage(options: {
   /** Pasif öğrenciye gönderimi engellemek için (varsayılan: engelle). */
   studentStatus?: Student['status'];
   allowInactiveStudent?: boolean;
+  /** PDF eki (base64) */
+  file?: { name: string; base64: string };
 }): Promise<SendResult> {
   const { phone, message, openManualFallback } = options;
   if (hasUnresolvedWhatsAppTemplateVars(message)) {
@@ -258,6 +262,7 @@ export async function sendWhatsAppMessage(options: {
       recipientName: options.recipientName,
       branchOffice: options.branchOffice,
       templateKey: options.templateKey,
+      ...(options.file ? { file: options.file } : {}),
     });
     if (data.ok && data.mode === 'api') {
       const reportId = String(data.reportId ?? '');
@@ -327,10 +332,11 @@ export async function sendWhatsAppBulk(
   options?: { delayMs?: number; branchOffice?: string },
 ): Promise<{ sent: number; failed: number; manual: number; error?: string }> {
   const config = loadWhatsAppConfig();
-  const allowWeb = shouldOpenWhatsAppWeb(config);
   const activeRecipients = recipients.filter(
     (rec) => rec.studentStatus !== 'inactive' || !rec.studentId,
   );
+  // API kapalıyken tek alıcıda WhatsApp elle açılabilir; toplu gönderimde onlarca sekme açılmaz.
+  const allowWeb = activeRecipients.length === 1 && shouldOpenWhatsAppWeb(config);
   let sent = 0;
   let failed = 0;
   let manual = 0;
@@ -340,80 +346,64 @@ export async function sendWhatsAppBulk(
     firstError = `${skippedInactive} pasif öğrenci atlandı`;
   }
 
-  if (config.enabled && (config.apiKey || config.apiBaseUrl)) {
-    // Her alıcıya bir günlük id'si verilir: sunucu aynı id ile kaydeder, panelde tek satır görünür.
-    const withIds = activeRecipients.map((rec) => ({ ...rec, logId: genId() }));
-    const data = await callWhatsAppApi('send-bulk', {
-      recipients: withIds,
-      delayMs: options?.delayMs ?? 1500,
-    });
-    const results = (data.results as {
-      phone: string;
-      logId?: string;
-      ok: boolean;
-      mode: string;
-      error?: string;
-      reportId?: string;
-    }[]) ?? [];
-    if (!Array.isArray(data.results)) {
-      return {
-        sent: 0,
-        failed: recipients.length,
-        manual: 0,
-        error: String(data.error || 'Gönderim yanıtı geçersiz — sunucuyu yenileyip tekrar deneyin'),
-      };
-    }
-    for (const r of results) {
-      const rec = withIds.find((x) => r.logId && x.logId === r.logId)
-        ?? withIds.find((x) => x.phone === r.phone);
-      const logId = r.logId ?? rec?.logId ?? genId();
-      if (r.ok && r.mode === 'api') {
-        sent += 1;
-        const reportId = String(r.reportId ?? '');
+  // Her alıcıya bir günlük id'si verilir: sunucu aynı id ile kaydeder, panelde tek satır görünür.
+  const withIds = activeRecipients.map((rec) => ({ ...rec, logId: genId() }));
+  const data = await callWhatsAppApi('send-bulk', {
+    recipients: withIds,
+    delayMs: options?.delayMs ?? 1500,
+  });
+  const results = (data.results as {
+    phone: string;
+    logId?: string;
+    ok: boolean;
+    mode: string;
+    error?: string;
+    reportId?: string;
+  }[]) ?? [];
+  if (!Array.isArray(data.results)) {
+    return {
+      sent: 0,
+      failed: recipients.length,
+      manual: 0,
+      error: String(data.error || 'Gönderim yanıtı geçersiz — sunucuyu yenileyip tekrar deneyin'),
+    };
+  }
+  for (const r of results) {
+    const rec = withIds.find((x) => r.logId && x.logId === r.logId)
+      ?? withIds.find((x) => x.phone === r.phone);
+    const logId = r.logId ?? rec?.logId ?? genId();
+    if (r.ok && r.mode === 'api') {
+      sent += 1;
+      const reportId = String(r.reportId ?? '');
+      writeWhatsAppLog({
+        id: logId,
+        phone: r.phone,
+        message: rec?.message ?? '',
+        status: 'sent',
+        studentId: rec?.studentId,
+        studentName: rec?.studentName,
+        recipientName: rec?.recipientName,
+        branchOffice: options?.branchOffice,
+        providerReportId: reportId || undefined,
+        deliveryState: reportId ? 'queued' : 'unknown',
+      });
+    } else if (r.mode === 'manual' && rec) {
+      if (allowWeb) {
+        openWhatsAppSend(rec.phone, rec.message);
+        manual += 1;
         writeWhatsAppLog({
           id: logId,
-          phone: r.phone,
-          message: rec?.message ?? '',
-          status: 'sent',
-          studentId: rec?.studentId,
-          studentName: rec?.studentName,
-          recipientName: rec?.recipientName,
+          phone: rec.phone,
+          message: rec.message,
+          status: 'manual',
+          studentId: rec.studentId,
+          studentName: rec.studentName,
+          recipientName: rec.recipientName,
           branchOffice: options?.branchOffice,
-          providerReportId: reportId || undefined,
-          deliveryState: reportId ? 'queued' : 'unknown',
         });
-      } else if (r.mode === 'manual' && rec) {
-        if (allowWeb) {
-          openWhatsAppSend(rec.phone, rec.message);
-          manual += 1;
-          writeWhatsAppLog({
-            id: logId,
-            phone: rec.phone,
-            message: rec.message,
-            status: 'manual',
-            studentId: rec.studentId,
-            studentName: rec.studentName,
-            recipientName: rec.recipientName,
-            branchOffice: options?.branchOffice,
-          });
-        } else {
-          failed += 1;
-          if (!firstError) firstError = r.error || 'Otomatik gönderim kapalı';
-          writeWhatsAppLog({
-            id: logId,
-            phone: r.phone,
-            message: rec?.message ?? '',
-            status: 'failed',
-            studentId: rec?.studentId,
-            studentName: rec?.studentName,
-            recipientName: rec?.recipientName,
-            branchOffice: options?.branchOffice,
-            error: r.error || 'Otomatik gönderim kapalı',
-          });
-        }
       } else {
         failed += 1;
-        if (!firstError && r.error) firstError = r.error;
+        if (!firstError) firstError = r.error || 'Otomatik gönderim kapalı';
         writeWhatsAppLog({
           id: logId,
           phone: r.phone,
@@ -423,29 +413,24 @@ export async function sendWhatsAppBulk(
           studentName: rec?.studentName,
           recipientName: rec?.recipientName,
           branchOffice: options?.branchOffice,
-          error: r.error || 'Toplu gönderim hatası',
+          error: r.error || 'Otomatik gönderim kapalı',
         });
       }
-    }
-    return { sent, failed, manual, error: firstError || undefined };
-  }
-
-  for (const rec of activeRecipients) {
-    const r = await sendWhatsAppMessage({
-      phone: rec.phone,
-      message: rec.message,
-      studentId: rec.studentId,
-      studentName: rec.studentName,
-      studentStatus: rec.studentStatus,
-      branchOffice: options?.branchOffice,
-    });
-    if (r.ok && r.mode === 'api') sent += 1;
-    else if (r.ok && r.mode === 'manual') manual += 1;
-    else {
+    } else {
       failed += 1;
       if (!firstError && r.error) firstError = r.error;
+      writeWhatsAppLog({
+        id: logId,
+        phone: r.phone,
+        message: rec?.message ?? '',
+        status: 'failed',
+        studentId: rec?.studentId,
+        studentName: rec?.studentName,
+        recipientName: rec?.recipientName,
+        branchOffice: options?.branchOffice,
+        error: r.error || 'Toplu gönderim hatası',
+      });
     }
-    await new Promise((resolve) => setTimeout(resolve, options?.delayMs ?? 800));
   }
   return { sent, failed, manual, error: firstError || undefined };
 }

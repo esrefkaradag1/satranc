@@ -21,6 +21,8 @@ export const TAB_TO_SLUG: Record<string, string> = {
   leaderboard: 'lider-tablosu',
   chessduello: 'chessduello',
   analysis: 'analiz-performans',
+  'ukd-hesapla': 'ukd-hesapla',
+  reports: 'raporlar',
   finance: 'kasa-finans',
   inventory: 'depo-envanter',
   gallery: 'galeri',

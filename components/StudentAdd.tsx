@@ -676,7 +676,7 @@ const StudentAdd: React.FC<{
           form.group !== PLACEHOLDER_GROUP && form.group !== PLACEHOLDER_PACKAGE
             ? form.group
             : '',
-        parentName: form.fatherName?.trim() || form.motherName?.trim() || 'Veli',
+        parentName: form.fatherName?.trim() || form.motherName?.trim() || '',
         parentPhone: normalizeTrPhoneDigits(form.fatherPhone) || normalizeTrPhoneDigits(form.motherPhone) || '',
         birthDate: form.birthDate,
         registrationDate: form.registrationDate,

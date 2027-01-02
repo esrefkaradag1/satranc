@@ -47,7 +47,7 @@ export function ChessEvalBar({
         className={`shrink-0 w-full text-center py-1 border-b border-white/10 uppercase tracking-tighter tabular-nums leading-tight ${labelClassName}`}
         title={display}
       >
-        {display}
+        {display.replace(/^(\d+) hamlede mat$/, 'M$1')}
       </span>
       <div className={`flex-1 min-h-0 w-full flex ${flipped ? 'flex-col-reverse' : 'flex-col'}`}>
         <div

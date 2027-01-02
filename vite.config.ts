@@ -28,6 +28,7 @@ import { startTrainingNotifyScheduler, trainingNotifyHandler } from './lib/train
 import { aiHandler } from './lib/aiProxy.mjs';
 import { authorizeApiRequest } from './lib/apiAuth.mjs';
 import { runPlatformDaySync } from './lib/api-handlers/platform-day-sync';
+import { runDuesReminders } from './lib/api-handlers/dues-reminder';
 import platformWeekStatsHandler from './lib/api-handlers/platform-week-stats';
 import externalGameSnapshotHandler from './lib/api-handlers/external-game-snapshot';
 import chesscomPuzzleLatestHandler from './lib/api-handlers/chesscom-puzzle-latest';
@@ -97,6 +98,7 @@ function devApiPlugin(env: Record<string, string>): Plugin {
     configureServer(server) {
       startTrainingNotifyScheduler(env, {
         onNightly: () => runPlatformDaySync(env),
+        onDues: () => runDuesReminders(env),
       });
       server.middlewares.use((req, res, next) => {
         const fullUrl = req.url ?? '';
@@ -431,7 +433,7 @@ function devApiPlugin(env: Record<string, string>): Plugin {
                 result = await mobilePushHandler(body, env);
               } else if (route === '/api/mobile-auth') {
                 const { mobileAuthHandler } = await import('./lib/mobileAuth.mjs');
-                result = await mobileAuthHandler(body, env);
+                result = await mobileAuthHandler(body, env, { ip: req.socket?.remoteAddress ?? '' });
               } else if (route === '/api/training-notify') {
                 result = await trainingNotifyHandler(body, env);
               } else if (route === '/api/platform-week-stats') {

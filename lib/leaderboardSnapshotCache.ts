@@ -14,7 +14,8 @@ import type { LeaderboardPointSettings } from './leaderboardPointSettings';
 // birleştirip yazıyordu; v4 o sızıntıyla kirlenmiş olabilir.
 // v6: v5, temizlenmemiş uzak snapshot'tan kirli satırları almış olabilir.
 // v7: turnuva maçları çift sayılmış (şişkin maç sayılı) eski anlık görüntüler bırakılır
-const STORAGE_KEY = 'netchess_leaderboard_snapshot_v7';
+// v8: ay başında önceki ayın maçları karışmış eski anlık görüntüler bırakılır
+const STORAGE_KEY = 'netchess_leaderboard_snapshot_v8';
 /** Eski sabit (footer/metin uyumu). Lichess tarama günde bir. */
 export const LEADERBOARD_DAILY_REFRESH_HOUR = 6;
 /** Antrenör/admin tarayıcısında Lichess tarama aralığı: günde bir. */

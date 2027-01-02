@@ -218,6 +218,21 @@ export function getDuesMonthCell(
   };
 }
 
+/** Yılın vadesi gelmiş son ayı: geçmiş yılda 12, bu yıl içinde bulunulan ay, gelecek yılda 0. */
+export function lastDueMonthOfYear(year: number, ref = new Date()): number {
+  const nowYear = ref.getFullYear();
+  if (year < nowYear) return 12;
+  return year > nowYear ? 0 : ref.getMonth() + 1;
+}
+
+/** Takvimde gezilebilecek yıllar: kayıt yılından (en çok 5 yıl geri) gelecek yıla kadar. */
+export function duesYearRange(student: Pick<Student, 'registrationDate'>, ref = new Date()): { min: number; max: number } {
+  const now = ref.getFullYear();
+  const reg = student.registrationDate ? new Date(student.registrationDate).getFullYear() : NaN;
+  const min = Number.isFinite(reg) ? Math.min(now, Math.max(reg, now - 5)) : now - 1;
+  return { min, max: now + 1 };
+}
+
 export function computeDuesFinanceSummary(
   student: Student,
   calendarYear: number,
@@ -231,7 +246,7 @@ export function computeDuesFinanceSummary(
       ? 0
       : getExpectedDuesForYear(student, calendarYear, trainingGroups, disciplineBranches);
 
-  const currentMonth = new Date().getMonth() + 1;
+  const lastDueMonth = lastDueMonthOfYear(calendarYear);
   let activeDuesDebt = 0;
   let unpaidMonths = 0;
   let paidMonths = 0;
@@ -246,7 +261,7 @@ export function computeDuesFinanceSummary(
       else if (cell.state === 'Bekliyor') waitingMonths += 1;
 
       if (student.status === 'inactive') continue;
-      if (m > currentMonth) continue;
+      if (m > lastDueMonth) continue;
       if (isMonthBeforeRegistration(student, calendarYear, m)) continue;
       const dueInfo = getExpectedDueForMonth(student, calendarYear, m, trainingGroups, disciplineBranches);
       if (paidForMonth < dueInfo.expected) {
@@ -303,6 +318,8 @@ export type ClubMonthDuesSummary = {
   collectedDues: number;
   /** Bu ay beklenen aidat (₺) — aidatı olan öğrenciler */
   expectedDues: number;
+  /** Ödeme bekleyen öğrenciler ve bu ay kalan tutarları (₺, çoktan aza) */
+  pending: { student: Student; remaining: number }[];
 };
 
 /**
@@ -326,6 +343,7 @@ export function summarizeClubMonthDues(
   let excluded = 0;
   let collectedDues = 0;
   let expectedDues = 0;
+  const pending: ClubMonthDuesSummary['pending'] = [];
 
   for (const student of students) {
     if (student.status === 'inactive') continue;
@@ -359,14 +377,17 @@ export function summarizeClubMonthDues(
     if (cell.state === 'Kısmi') {
       partial += 1;
       unpaid += 1;
+      pending.push({ student, remaining: dueInfo.expected - paidAmt });
       collectedDues += paidAmt;
       expectedDues += dueInfo.expected;
       continue;
     }
     // Ödenmedi
     unpaid += 1;
+    pending.push({ student, remaining: dueInfo.expected });
     expectedDues += dueInfo.expected;
   }
 
-  return { paid, unpaid, partial, excluded, collectedDues, expectedDues };
+  pending.sort((a, b) => b.remaining - a.remaining || a.student.name.localeCompare(b.student.name, 'tr'));
+  return { paid, unpaid, partial, excluded, collectedDues, expectedDues, pending };
 }

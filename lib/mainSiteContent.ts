@@ -161,6 +161,10 @@ export const PLATFORM_MODES: MainSiteFeature[] = [
 
 export const PLATFORM_FAQS: MainSiteFaq[] = [
   {
+    q: 'Yapay zekâ tam olarak ne yapıyor?',
+    a: 'Üç işi var: Stockfish motoruyla hamleleri değerlendirip hataları işaretler, diyagram fotoğrafını oynanabilir tahtaya çevirir ve ödev sonuçlarından antrenöre yazılı gelişim raporu hazırlar. Son kararı her zaman antrenör verir.',
+  },
+  {
     q: 'SatrancEdu ücretsiz denenebilir mi?',
     a: 'Evet. Demo talebiyle kurumunuza özel deneme hesabı açılır; kredi kartı gerekmez.',
   },
@@ -186,9 +190,9 @@ export const MAIN_SITE_DEFAULTS: MainSiteContent = {
   enabled: true,
   brandTitle: 'SatrancEdu',
   heroEyebrow: 'Satranç akademileri için',
-  heroTitle: 'Dersi yönetirken, akademiyi büyütün.',
+  heroTitle: 'Yapay zekâ satranç tahtasına oturdu.',
   heroSubtitle:
-    'Dağınık Excel ve sohbet gruplarını bırakın. Canlı ders, ödev, yoklama, turnuva ve veli iletişimini tek panelde toplayın — öğrenci, aile, antrenör ve kulüp aynı sistemde.',
+    'SatrancEdu, yeni nesil satranç eğitim platformudur. Canlı ders, bulmaca, ödev ve turnuvayı motor analizi ve yapay zekâ raporlarıyla tek panelde birleştirir.',
   trustLine: 'KURUMSAL PANEL · CANLI DERS · VELİ TAKİBİ · WHATSAPP',
   heroSlides: [],
   aboutTitle: 'SatrancEdu nedir?',
@@ -294,6 +298,12 @@ export const MAIN_SITE_DEFAULTS: MainSiteContent = {
   },
 };
 
+/** Önceki sürümün hazır metinleri: yönetici tarayıcısında kayıtlıysa yeni varsayılana geçilir. */
+const RETIRED_HERO_TEXTS = new Set([
+  'Dersi yönetirken, akademiyi büyütün.',
+  'Dağınık Excel ve sohbet gruplarını bırakın. Canlı ders, ödev, yoklama, turnuva ve veli iletişimini tek panelde toplayın — öğrenci, aile, antrenör ve kulüp aynı sistemde.',
+]);
+
 export function emptyMainSiteContent(): MainSiteContent {
   return {
     enabled: true,
@@ -344,6 +354,8 @@ export function getMainSiteContent(): MainSiteContent {
     return {
       ...MAIN_SITE_DEFAULTS,
       ...parsed,
+      heroTitle: RETIRED_HERO_TEXTS.has(parsed.heroTitle) ? MAIN_SITE_DEFAULTS.heroTitle : parsed.heroTitle,
+      heroSubtitle: RETIRED_HERO_TEXTS.has(parsed.heroSubtitle) ? MAIN_SITE_DEFAULTS.heroSubtitle : parsed.heroSubtitle,
       heroSlides: Array.isArray(parsed.heroSlides) ? parsed.heroSlides : [],
       features: parsed.features?.length ? parsed.features : MAIN_SITE_DEFAULTS.features,
       stats: parsed.stats?.length ? parsed.stats : MAIN_SITE_DEFAULTS.stats,

@@ -14,77 +14,88 @@ export type PermissionDef = {
   panel: RolePanel;
 };
 
-const EXTRA_ADMIN: PermissionDef[] = [
-  { key: 'student-detail', label: 'Öğrenci Detay', category: 'Öğrenci İşleri', panel: 'admin' },
-  { key: 'students', label: 'Öğrenci İşlemleri (eski)', category: 'Öğrenci İşleri', panel: 'admin' },
-  { key: 'qr-attendance', label: 'QR Yoklama', category: 'Öğrenci İşleri', panel: 'admin' },
-];
+/**
+ * Kaydedilen izin listesine eklenen sürüm işareti. İşaretli rolün listesi olduğu gibi
+ * uygulanır (kapatılan izin gerçekten kapalıdır). İşaretsiz eski kayıtlar, o dönemde
+ * koşulsuz açık olan menülerle tamamlanır; böylece mevcut rollerin erişimi değişmez.
+ */
+export const ROLE_PERMISSIONS_VERSION_KEY = '__v2';
 
-const EXTRA_COACH: PermissionDef[] = [
-  { key: 'student-detail', label: 'Öğrenci Detay', category: 'Öğrenci İşleri', panel: 'coach' },
-];
+/** Yalnız site yöneticisinin ekranları: kulüp ve antrenör rolüne verilemez. */
+const ADMIN_ONLY_KEYS = new Set(['corporate', 'main-site', 'security', 'roles', 'demo-applications']);
 
-/** Çalışma Kağıdı ayrı izin istemez: Bulmaca Yönetimi izni olan personel görür (kayıtlı roller değişmez). */
-export function withImpliedPermissions(allowed: Set<string>, role: string | undefined): Set<string> {
-  const staff = role === 'admin' || role === 'club' || role === 'coach';
-  return staff && allowed.has('puzzles') ? new Set([...allowed, 'worksheets']) : allowed;
-}
+/** Kendi kutucuğu olmayan alt sayfalar: ana izinle birlikte açılır. */
+const DERIVED_KEYS: Record<string, string[]> = {
+  'student-list': ['students', 'student-detail'],
+  'bulk-actions': ['student-detail'],
+  attendance: ['qr-attendance'],
+  // Ödev izni olan öğrenci/veli dosya ödevlerini de görür (personelde karşılığı yoktur).
+  puzzles: ['file-homework'],
+};
 
-/** Ayrı izin satırı olmayan menüler: Çalışma Kağıdı (bulmaca izniyle), UKD Hesapla (her öğrenci/veli). */
-const UNLISTED_NAV_IDS = new Set(['worksheets', 'ukd-hesapla']);
+/** Öğrenci panelinde bilinçli olarak yer almayan (veliye özel) sayfalar. */
+const STUDENT_EXCLUDED_KEYS = new Set(['payments', 'dues', 'private-lesson', 'notifications', 'file-homework']);
 
 function fromNav(categories: NavCategory[], panel: RolePanel): PermissionDef[] {
-  const out: PermissionDef[] = [];
-  for (const cat of categories) {
-    for (const item of cat.items) {
-      if (item.subItems?.length) {
-        for (const sub of item.subItems) {
-          out.push({ key: sub.id, label: sub.label, category: cat.title, panel });
-        }
-      } else if (!UNLISTED_NAV_IDS.has(item.id)) {
-        out.push({ key: item.id, label: item.label, category: cat.title, panel });
-      }
-    }
-  }
-  return out;
+  return categories.flatMap((cat) =>
+    cat.items.flatMap((item) =>
+      (item.subItems?.length ? item.subItems : [item]).map((i) => ({
+        key: i.id,
+        label: i.label,
+        category: cat.title,
+        panel,
+      })),
+    ),
+  );
 }
 
 /** Veli paneli — öğrenci sekmelerinin alt kümesi */
 export const PARENT_DEFAULT_PERMISSIONS = [
   'summary',
-  'leaderboard',
+  'schedule',
   'messages',
   'notifications',
-  'gallery',
-  'schedule',
-  'puzzles',
-  'puzzle-practice',
-  'analyses',
-  'private-lesson',
-  'payments',
-  'dues',
   'attendance',
+  'private-lesson',
+  'puzzles',
+  'gallery',
+  'leaderboard',
   'chessduello',
+  'analyses',
+  'ukd-hesapla',
   'profile',
+  'payments',
 ];
+
+const PARENT_LABELS: Record<string, string> = {
+  attendance: 'Yoklama',
+  puzzles: 'Antrenman',
+  analyses: 'Performans Analizi (Lichess ve Chess.com dahil)',
+  profile: 'Veli profili',
+};
+
+const STUDENT_DEFS = fromNav(STUDENT_NAV_CATEGORIES, 'student');
 
 export const PERMISSION_CATALOG: PermissionDef[] = [
   ...fromNav(NAV_CATEGORIES, 'admin'),
-  ...EXTRA_ADMIN,
   ...fromNav(COACH_NAV_CATEGORIES, 'coach'),
-  ...EXTRA_COACH,
-  ...fromNav(CLUB_NAV_CATEGORIES, 'club'),
-  ...fromNav(STUDENT_NAV_CATEGORIES, 'student'),
-  ...PARENT_DEFAULT_PERMISSIONS.map((key, i) => {
-    const studentDef = fromNav(STUDENT_NAV_CATEGORIES, 'student').find((p) => p.key === key);
+  ...fromNav(CLUB_NAV_CATEGORIES, 'club').filter((p) => p.key !== 'students'),
+  ...STUDENT_DEFS.filter((p) => !STUDENT_EXCLUDED_KEYS.has(p.key)),
+  ...PARENT_DEFAULT_PERMISSIONS.map((key) => {
+    const def = STUDENT_DEFS.find((p) => p.key === key);
     return {
       key,
-      label: studentDef?.label ?? key,
-      category: studentDef?.category ?? 'Veli',
+      label: PARENT_LABELS[key] ?? def?.label ?? key,
+      category: def?.category ?? 'Veli',
       panel: 'parent' as RolePanel,
     };
   }),
 ];
+
+/** Panelin açılış sayfası: kapatılamaz, yoksa kullanıcı boş ekranda kalır. */
+export function homePermissionKey(panel: RolePanel): string {
+  return panel === 'student' || panel === 'parent' ? 'summary' : 'dashboard';
+}
 
 export const SYSTEM_ROLE_SEEDS: Omit<AppRole, 'createdAt'>[] = [
   {
@@ -144,59 +155,30 @@ export function permissionsForPanel(panel: RolePanel): PermissionDef[] {
   });
 }
 
-function uniquePermissionKeys(perms: PermissionDef[]): string[] {
-  const seen = new Set<string>();
-  const keys: string[] = [];
-  for (const p of perms) {
-    if (seen.has(p.key)) continue;
-    seen.add(p.key);
-    keys.push(p.key);
-  }
-  return keys;
-}
-
 /** Aynı izin anahtarı birden fazla panelde varsa ilk tanım (öncelik sırası) kullanılır */
 function mergePermissionDefs(...lists: PermissionDef[][]): PermissionDef[] {
   const byKey = new Map<string, PermissionDef>();
-  for (const list of lists) {
-    for (const p of list) {
-      if (!byKey.has(p.key)) byKey.set(p.key, p);
-    }
+  for (const p of lists.flat()) {
+    if (!byKey.has(p.key)) byKey.set(p.key, p);
   }
   return [...byKey.values()];
 }
 
-/** Rol düzenleyicide gösterilecek izinler — öğrenci/veli panelleri yalnızca kendi rollerinde */
+/** Rol düzenleyicide gösterilecek izinler — yalnızca o panelde gerçekten uygulananlar */
 export function permissionsForRoleEditor(panel: RolePanel): PermissionDef[] {
-  if (panel === 'student') {
-    return PERMISSION_CATALOG.filter((p) => p.panel === 'student');
-  }
-  if (panel === 'parent') {
-    return PERMISSION_CATALOG.filter((p) => p.panel === 'parent');
-  }
-  if (panel === 'admin') {
-    return permissionsForPanel('admin');
-  }
-  if (panel === 'coach') {
-    // Antrenör rolleri: yönetici izinlerinin tamamı + antrenöre özel menüler
-    return mergePermissionDefs(permissionsForPanel('admin'), permissionsForPanel('coach'), EXTRA_COACH);
-  }
-  if (panel === 'club') {
-    // Kulüp rolleri: yönetici + antrenör + kulübe özel menüler
-    return mergePermissionDefs(
-      permissionsForPanel('admin'),
-      permissionsForPanel('coach'),
-      permissionsForPanel('club'),
-    );
-  }
-  return permissionsForPanel('admin');
+  if (panel !== 'coach' && panel !== 'club') return permissionsForPanel(panel);
+  return mergePermissionDefs(
+    permissionsForPanel('admin'),
+    permissionsForPanel('coach'),
+    panel === 'club' ? permissionsForPanel('club') : [],
+  ).filter((p) => !ADMIN_ONLY_KEYS.has(p.key));
 }
 
 export function permissionKeysForRoleEditor(panel: RolePanel): string[] {
-  return uniquePermissionKeys(permissionsForRoleEditor(panel));
+  return permissionsForRoleEditor(panel).map((p) => p.key);
 }
 
-/** Rol düzenlemede izinleri kategori bazında listeler (panel etiketiyle) */
+/** Rol düzenlemede izinleri kategori bazında listeler */
 export function groupedPermissionsForRoleEditor(panel: RolePanel): [string, PermissionDef[]][] {
   const byCat = new Map<string, PermissionDef[]>();
   for (const p of permissionsForRoleEditor(panel)) {
@@ -207,32 +189,30 @@ export function groupedPermissionsForRoleEditor(panel: RolePanel): [string, Perm
   return [...byCat.entries()];
 }
 
+/** Panelde geçersiz anahtarları atar, açılış sayfasını ekler, katalog sırasına dizer. */
 export function sanitizePermissionsForRole(panel: RolePanel, keys: string[]): string[] {
-  const allowed = new Set(permissionKeysForRoleEditor(panel));
-  return keys.filter((k) => allowed.has(k));
+  const wanted = new Set([...keys, homePermissionKey(panel)]);
+  return permissionKeysForRoleEditor(panel).filter((k) => wanted.has(k));
 }
 
-/** Kulübün antrenörüne asla veremeyeceği yönetim menüleri. */
-const COACH_NON_GRANTABLE_KEYS = new Set(['corporate', 'main-site', 'security', 'roles']);
+/** Veritabanındaki ham izin satırlarını rolün gerçekte uygulanan izin listesine çevirir. */
+export function resolveStoredPermissions(
+  role: Pick<AppRole, 'panel' | 'isSystem' | 'slug'>,
+  stored: string[],
+  systemPermissions: string[],
+): string[] {
+  if (stored.includes(ROLE_PERMISSIONS_VERSION_KEY)) return sanitizePermissionsForRole(role.panel, stored);
+  if (stored.length === 0) return role.isSystem ? defaultPermissionsForRole(role.slug) : systemPermissions;
 
-/** Kulübün antrenörüne verebileceği menü izinleri (yönetim + antrenör + kulüp menüleri). */
-export function coachGrantablePermissionDefs(): PermissionDef[] {
-  return permissionsForRoleEditor('club').filter((p) => !COACH_NON_GRANTABLE_KEYS.has(p.key));
-}
-
-export function groupedCoachGrantablePermissions(): [string, PermissionDef[]][] {
-  const byCat = new Map<string, PermissionDef[]>();
-  for (const p of coachGrantablePermissionDefs()) {
-    const list = byCat.get(p.category) ?? [];
-    list.push(p);
-    byCat.set(p.category, list);
+  const keys = new Set(stored);
+  if (role.panel === 'coach' || role.panel === 'club') {
+    keys.add('whatsapp').add('chessduello').add('ukd-hesapla').add('reports');
+    if (keys.has('puzzles')) keys.add('worksheets');
+    if (keys.has('students')) keys.add('student-list');
   }
-  return [...byCat.entries()];
-}
-
-export function sanitizeCoachGrantPermissions(keys: string[]): string[] {
-  const allowed = new Set(coachGrantablePermissionDefs().map((p) => p.key));
-  return keys.filter((k) => allowed.has(k));
+  if (role.panel === 'student') keys.add('puzzle-practice').add('chessduello').add('ukd-hesapla');
+  if (role.panel === 'parent') PARENT_DEFAULT_PERMISSIONS.forEach((k) => keys.add(k));
+  return sanitizePermissionsForRole(role.panel, [...keys]);
 }
 
 export function permissionSetsEqual(a: string[], b: string[]): boolean {
@@ -255,17 +235,13 @@ export function coachPermissionSummary(
 
 export function defaultPermissionsForRole(slug: string): string[] {
   switch (slug) {
-    case 'admin':
-      return permissionsForPanel('admin').map((p) => p.key);
     case 'coach':
       return permissionsForPanel('coach').map((p) => p.key);
+    case 'admin':
     case 'club':
-      // Kulüp paneli yönetim + antrenör menülerini birleştirir
-      return permissionKeysForRoleEditor('club');
     case 'student':
-      return permissionsForPanel('student').map((p) => p.key);
     case 'parent':
-      return [...PARENT_DEFAULT_PERMISSIONS];
+      return permissionKeysForRoleEditor(slug);
     default:
       return [];
   }
@@ -333,9 +309,6 @@ export function mergeNavForPermissions(allowed: Set<string>, catalogs: NavCatego
 
 export function clubNavForPermissions(allowed: Set<string>): NavCategory[] {
   const effective = new Set(allowed);
-  // Eski roller WhatsApp iznini taşımasa bile menüde görünsün
-  effective.add('whatsapp');
-  effective.add('chessduello');
   // Kulüp "students" ile admin/antrenör "student-list" aynı menü — çift kayıt önlenir
   if (effective.has('student-list')) effective.delete('students');
 
@@ -358,21 +331,13 @@ export function clubNavForPermissions(allowed: Set<string>): NavCategory[] {
 /** Antrenör paneli: yönetim menüsü + antrenör menüsü (izinlere göre) */
 export function coachNavForPermissions(allowed: Set<string>): NavCategory[] {
   const effective = new Set(allowed);
-  effective.add('whatsapp');
-  effective.add('chessduello');
   if (effective.has('student-list')) effective.delete('students');
-  COACH_NON_GRANTABLE_KEYS.forEach((k) => effective.delete(k));
   return mergeNavForPermissions(effective, [NAV_CATEGORIES, COACH_NAV_CATEGORIES]);
 }
 
-/** Antrenör panelinde sekme izni (alt sayfalar dahil) */
+/** Antrenör panelinde sekme izni (alt sayfalar izin kümesine zaten eklenmiştir) */
 export function isCoachPanelTabAllowed(allowed: Set<string>, tab: string): boolean {
-  if (COACH_NON_GRANTABLE_KEYS.has(tab)) return false;
-  if (tab === 'whatsapp' || tab === 'chessduello') return true;
-  if (allowed.has(tab)) return true;
-  if (tab === 'student-detail' && (allowed.has('student-list') || allowed.has('students'))) return true;
-  if (tab === 'qr-attendance' && allowed.has('attendance')) return true;
-  return false;
+  return allowed.has(tab);
 }
 
 /** Antrenör sidebar vurgusu */
@@ -385,18 +350,12 @@ export function coachSidebarTabFor(activeTab: string, allowed: Set<string>): str
 
 /** Kulüp panelinde öğrenci listesi sekmesi (admin listesi öncelikli) */
 export function clubPreferredStudentListTab(allowed: Set<string>): string {
-  if (allowed.has('student-list')) return 'student-list';
-  if (allowed.has('students')) return 'students';
-  return 'dashboard';
+  return allowed.has('student-list') || !allowed.has('students') ? 'student-list' : 'students';
 }
 
-/** Kulüp panelinde sekme izni (alt sayfalar dahil) */
+/** Kulüp panelinde sekme izni (alt sayfalar izin kümesine zaten eklenmiştir) */
 export function isClubPanelTabAllowed(allowed: Set<string>, tab: string): boolean {
-  if (tab === 'whatsapp' || tab === 'chessduello') return true;
-  if (allowed.has(tab)) return true;
-  if (tab === 'student-detail' && (allowed.has('student-list') || allowed.has('students'))) return true;
-  if (tab === 'qr-attendance' && allowed.has('attendance')) return true;
-  return false;
+  return allowed.has(tab);
 }
 
 /** Sidebar vurgusu için üst menü kimliği */
@@ -407,137 +366,54 @@ export function clubSidebarTabFor(activeTab: string, allowed: Set<string>): stri
   return activeTab;
 }
 
-export function resolveRoleIdForAuth(
-  auth: AuthUser,
-  ctx: { coachRoleId?: string; clubRoleId?: string },
-): string | undefined {
-  if (auth.role === 'coach' && ctx.coachRoleId) return ctx.coachRoleId;
-  if (auth.role === 'club' && ctx.clubRoleId) return ctx.clubRoleId;
-  return undefined;
-}
-
+/**
+ * Oturumun özel rolü. Antrenör/kulüp kaydı yüklüyse oradaki güncel rol geçerlidir;
+ * oturumdaki kopya yalnızca kayıt henüz gelmemişken kullanılır (rol sonradan değişmiş olabilir).
+ */
 export function resolveCustomRoleIdForAuth(
   auth: AuthUser,
   ctx: { coaches: { id: string; branch?: string; roleId?: string }[]; clubs: { id: string; name?: string; roleId?: string }[] },
 ): string | undefined {
   if (auth.role === 'coach') {
-    if (auth.roleId) return auth.roleId;
-    const coach =
-      (auth.coachId ? ctx.coaches.find((c) => c.id === auth.coachId) : undefined) ??
-      ctx.coaches.find((c) => (c.branch || '').trim() === (auth.branch || '').trim());
-    return coach?.roleId;
+    const coach = auth.coachId
+      ? ctx.coaches.find((c) => c.id === auth.coachId)
+      : ctx.coaches.find((c) => (c.branch || '').trim() === (auth.branch || '').trim());
+    return coach ? coach.roleId : auth.roleId;
   }
   if (auth.role === 'club') {
-    if (auth.roleId) return auth.roleId;
-    const club =
-      (auth.clubId ? ctx.clubs.find((c) => c.id === auth.clubId) : undefined) ??
-      ctx.clubs.find((c) => (c.name || '').trim() === (auth.branch || '').trim());
-    return club?.roleId;
+    const club = auth.clubId
+      ? ctx.clubs.find((c) => c.id === auth.clubId)
+      : ctx.clubs.find((c) => (c.name || '').trim() === (auth.branch || '').trim());
+    return club ? club.roleId : auth.roleId;
   }
   return undefined;
 }
 
+export function systemRoleIdForPanel(panel: RolePanel): string {
+  return `role-${panel}`;
+}
+
 export function systemRoleIdForAuth(auth: AuthUser): string {
-  switch (auth.role) {
-    case 'admin':
-      return 'role-admin';
-    case 'coach':
-      return 'role-coach';
-    case 'club':
-      return 'role-club';
-    case 'student':
-      return 'role-student';
-    case 'parent':
-      return 'role-parent';
-    default:
-      return 'role-admin';
-  }
+  return systemRoleIdForPanel(auth.role);
 }
 
 export function getPermissionsForAuth(
   auth: AuthUser | null,
   rolePermissionMap: Record<string, string[]>,
   customRoleId?: string,
-  rolesLoaded = true,
 ): Set<string> {
   if (!auth) return new Set();
-
-  if (auth.role === 'admin') {
-    return new Set(permissionsForPanel('admin').map((p) => p.key));
-  }
-
-  const slug =
-    auth.role === 'coach'
-      ? 'coach'
-      : auth.role === 'club'
-        ? 'club'
-        : auth.role === 'student'
-          ? 'student'
-          : auth.role === 'parent'
-            ? 'parent'
-            : 'admin';
-
-  const fallback = () => new Set(defaultPermissionsForRole(slug));
-  const systemRoleId = systemRoleIdForAuth(auth);
-  const roleId = customRoleId || systemRoleId;
-
-  if (!rolesLoaded) {
-    const cached = rolePermissionMap[roleId];
-    if (cached?.length) {
-      const set = new Set(cached);
-      if (auth.role === 'parent') {
-        defaultPermissionsForRole('parent').forEach((k) => set.add(k));
-      }
-      if (auth.role === 'student') {
-        set.add('puzzle-practice');
-        set.add('chessduello');
-      }
-      return set;
-    }
-    if (customRoleId && customRoleId !== systemRoleId) {
-      const systemCached = rolePermissionMap[systemRoleId];
-      if (systemCached?.length) {
-        const set = new Set(systemCached);
-        if (auth.role === 'parent') {
-          defaultPermissionsForRole('parent').forEach((k) => set.add(k));
-        }
-        if (auth.role === 'student') {
-          set.add('puzzle-practice');
-          set.add('chessduello');
-        }
-        return set;
-      }
-    }
-    return fallback();
-  }
-
-  if (roleId in rolePermissionMap) {
-    const keys = rolePermissionMap[roleId];
-    if (keys.length > 0) {
-      const set = new Set(keys);
-      if (auth.role === 'parent') {
-        defaultPermissionsForRole('parent').forEach((k) => set.add(k));
-      }
-      if (auth.role === 'student') {
-        set.add('puzzle-practice');
-        set.add('chessduello');
-      }
-      return set;
-    }
-    if (!customRoleId || customRoleId === systemRoleId) {
-      const set = new Set(keys);
-      if (auth.role === 'student') { set.add('puzzle-practice'); set.add('chessduello'); }
-      return set;
-    }
-  }
-
-  if (customRoleId && customRoleId !== systemRoleId) {
-    const systemKeys = rolePermissionMap[systemRoleId];
-    if (systemKeys?.length) return new Set(systemKeys);
-    return fallback();
-  }
-
-  return fallback();
+  // Yönetici hesabı tektir ve her zaman tam yetkilidir; aksi hâlde kendini kilitleyebilir.
+  const keys =
+    auth.role === 'admin'
+      ? permissionKeysForRoleEditor('admin')
+      : sanitizePermissionsForRole(
+          auth.role,
+          (customRoleId ? rolePermissionMap[customRoleId] : undefined) ??
+            rolePermissionMap[systemRoleIdForAuth(auth)] ??
+            defaultPermissionsForRole(auth.role),
+        );
+  return new Set(keys.flatMap((k) => [k, ...(DERIVED_KEYS[k] ?? [])]));
 }
 
 export function hasPermission(
@@ -545,9 +421,7 @@ export function hasPermission(
   rolePermissionMap: Record<string, string[]>,
   key: string,
   customRoleId?: string,
-  rolesLoaded = true,
 ): boolean {
   if (!auth) return false;
-  if (auth.role === 'admin') return true;
-  return getPermissionsForAuth(auth, rolePermissionMap, customRoleId, rolesLoaded).has(key);
+  return auth.role === 'admin' || getPermissionsForAuth(auth, rolePermissionMap, customRoleId).has(key);
 }

@@ -14,6 +14,10 @@ type Props = {
   entries: StudentLessonLogEntry[];
   onSave: (entries: StudentLessonLogEntry[]) => void;
   compact?: boolean;
+  title?: string;
+  hint?: string;
+  emptyText?: string;
+  headerExtra?: React.ReactNode;
 };
 
 export const GroupLessonLogPanel: React.FC<Props> = ({
@@ -21,6 +25,10 @@ export const GroupLessonLogPanel: React.FC<Props> = ({
   entries,
   onSave,
   compact = false,
+  title = 'Grup Ders Konuları',
+  hint = 'Bu grupta işlenen konuları tek seferde ekleyin. Grup seçildiğinde tüm antrenörler burada görür; öğrenci bazında tek tek girmenize gerek kalmaz.',
+  emptyText = 'Bu grup için henüz konu eklenmemiş.',
+  headerExtra,
 }) => {
   const { confirmDialog } = useApp();
   const [localEntries, setLocalEntries] = useState<StudentLessonLogEntry[]>(() =>
@@ -108,15 +116,16 @@ export const GroupLessonLogPanel: React.FC<Props> = ({
             <ClipboardList className="w-4 h-4 text-indigo-400" />
           </div>
           <div className="min-w-0">
-            <h3 className="text-sm font-bold text-white truncate">Grup Ders Konuları</h3>
+            <h3 className="text-sm font-bold text-white truncate">{title}</h3>
             <p className="text-[10px] text-slate-500 truncate">{groupName} · {sorted.length} kayıt</p>
           </div>
         </div>
+        {headerExtra}
       </div>
 
       <div className="p-4 sm:p-5 space-y-4">
         <p className="text-xs text-slate-400 leading-relaxed">
-          Bu grupta işlenen konuları tek seferde ekleyin. Grup seçildiğinde tüm antrenörler burada görür; öğrenci bazında tek tek girmenize gerek kalmaz.
+          {hint}
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 p-3 rounded-xl bg-black/20 border border-white/[0.05]">
@@ -173,7 +182,7 @@ export const GroupLessonLogPanel: React.FC<Props> = ({
 
         {sorted.length === 0 ? (
           <div className="py-8 text-center rounded-xl border border-dashed border-white/10 text-slate-500 text-sm">
-            Bu grup için henüz konu eklenmemiş.
+            {emptyText}
           </div>
         ) : (
           <div className="space-y-2 max-h-[min(40vh,320px)] overflow-y-auto custom-scrollbar pr-1">

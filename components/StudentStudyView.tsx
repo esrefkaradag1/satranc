@@ -45,6 +45,7 @@ import { DEFAULT_FEN, makeBuilderGame, applyMove, sideToMove,
 } from '../lib/studyUtils';
 import { applyPuzzleMove, dropMatchesSolutionMove, fenAtPuzzleMoveIndex, normalizeStudyChapterPuzzle, resolveExpectedMoveSquares, resolveStudyChapterSolutionMoves } from '../lib/puzzlePlayUtils';
 import { StudyMoveTree } from './study/StudyMoveTree';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { EngineAnalysis } from './study/EngineAnalysis';
 import { StudyBottomTools } from './study/StudyBottomTools';
 import { StudyBoardPgnHeader } from './study/StudyBoardPgnHeader';
@@ -1138,6 +1139,8 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
   const analysisAllowed = !!selectedStudy && (
     selectedStudy.computerAnalysis !== 'none'
     || (!!studentId && String(selectedStudy.createdByStudentId ?? '') === String(studentId))
+    // Bilgisayara karşı maç bitti: sızacak çözüm yok, öğrenci maçını inceleyebilir
+    || (vsComputer && isVcGameOver)
   );
   const evalBarMode = studyEvalBarMode(selectedStudy);
   const vcInProgress = vsComputer && !isVcGameOver;
@@ -1272,6 +1275,30 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
   /** Bulmacada gizli; bilgisayara karşı ve normal çalışmada tahta yanında avantaj çubuğu */
   const showEvalBar = !hideEngineForStudentPuzzle && boardSettings.showEvalBar && evalBarAllowed;
   const engineEnabled = analysisAllowed && boardSettings.showEngineAnalysis;
+
+  /** Motor paneli tek yerde çalışır: geniş ekranda sağ sütun, tablet/telefonda tahtanın altı. */
+  const isLgUp = useMediaQuery('(min-width: 1024px)');
+  const enginePanel = !hideEngineForStudentPuzzle && analysisAllowed && (!vcInProgress || evalBarAllowed) ? (
+    // Maç sürerken yalnızca çubuk beslenir; hamle önerileri öğrenciye gösterilmez.
+            <div className={vcInProgress ? 'hidden' : 'contents'}>
+            <EngineAnalysis
+              fen={studyBoardFen}
+              enabled={
+                engineEnabled
+                || boardSettings.showEvalBar
+                || boardSettings.showBestMoveArrows
+                || boardSettings.showVariationArrows
+              }
+              onToggle={() => updateBoardSettings(engineMasterTogglePatch(boardSettings))}
+              onHoverMove={setEngineHoverMove}
+              onTopMoveUpdate={setEngineTopMove}
+              onEvalBarChange={boardSettings.showEvalBar && evalBarAllowed ? setEvalBar : undefined}
+              onOpenBoardPrefs={() => setShowStudySettings(true)}
+            />
+            </div>
+  ) : !hideEngineForStudentPuzzle && !vcInProgress && selectedStudy && !analysisAllowed ? (
+    <p className="px-4 py-3 text-xs text-slate-400 leading-relaxed">Antrenörünüz bu çalışmada bilgisayar analizini kapatmış.</p>
+  ) : null;
 
   const matedKingHighlight = useMemo(() => {
     const sq = matedKingSquareFromFen(studyBoardFen);
@@ -3362,7 +3389,7 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
                     display={boardPgnDisplay}
                     boardOrientation={studentBoardOrientation}
                     variant="player-top"
-                    className="w-full overflow-hidden border-x border-[rgba(255,255,255,0.05)]"
+                    className="w-full"
                   />
                 ) : null}
                 <ChessBoardFrame
@@ -3508,12 +3535,15 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
                     display={boardPgnDisplay}
                     boardOrientation={studentBoardOrientation}
                     variant="player-bottom"
-                    className="w-full rounded-b-sm overflow-hidden border border-[rgba(255,255,255,0.05)] border-t-0"
+                    className="w-full"
                   />
                 ) : null}
              </div>
 
              <div className="lg:hidden w-full min-w-0">{studentGuide}</div>
+             {!isLgUp && enginePanel ? (
+               <div className={vcInProgress ? 'hidden' : 'w-full min-w-0 rounded-xl border border-white/[0.07] bg-[#111827] overflow-hidden'}>{enginePanel}</div>
+             ) : null}
 
              <div className="w-full flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 bg-slate-950/50 p-1.5 rounded-2xl border border-white/[0.06]">
                 <div className="flex items-center justify-center gap-0.5">
@@ -3591,25 +3621,7 @@ const StudentStudyView: React.FC<StudentStudyViewProps> = ({
 
         {/* ── RIGHT ── */}
         <div className="hidden lg:flex w-[22rem] shrink-0 flex-col min-h-0 rounded-2xl bg-[#111827]/95 border border-white/[0.07] overflow-hidden shadow-xl shadow-black/20">
-          {!hideEngineForStudentPuzzle && analysisAllowed && (!vcInProgress || evalBarAllowed) && (
-            // Maç sürerken yalnızca çubuk beslenir; hamle önerileri öğrenciye gösterilmez.
-            <div className={vcInProgress ? 'hidden' : 'contents'}>
-            <EngineAnalysis
-              fen={studyBoardFen}
-              enabled={
-                engineEnabled
-                || boardSettings.showEvalBar
-                || boardSettings.showBestMoveArrows
-                || boardSettings.showVariationArrows
-              }
-              onToggle={() => updateBoardSettings(engineMasterTogglePatch(boardSettings))}
-              onHoverMove={setEngineHoverMove}
-              onTopMoveUpdate={setEngineTopMove}
-              onEvalBarChange={boardSettings.showEvalBar && evalBarAllowed ? setEvalBar : undefined}
-              onOpenBoardPrefs={() => setShowStudySettings(true)}
-            />
-            </div>
-          )}
+          {isLgUp ? enginePanel : null}
 
           <div className={`${hideEngineForStudentPuzzle ? 'shrink-0' : 'flex-1 min-h-0'} overflow-y-auto bg-[#0f172a]/40 border-t border-white/[0.06]`}>
             {!vsComputer ? (

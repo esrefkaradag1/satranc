@@ -41,20 +41,6 @@ export function findStudentForLogin(students: Student[], phoneOrStudentId: strin
   });
 }
 
-/** Öğrenci şifresi, veli PIN veya telefon son 4 hane */
-export function verifyStudentLoginPin(student: Student, pin: string): boolean {
-  const trimmedPin = pin.trim();
-  if (!trimmedPin) return false;
-  if (student.password && student.password === trimmedPin) return true;
-  if (student.parentPin && student.parentPin === trimmedPin) return true;
-  const last4 = trimmedPin.replace(/\D/g, '').slice(-4);
-  if (last4.length < 4) return false;
-  return allStudentPhones(student).some((tel) => {
-    const digits = tel.replace(/\D/g, '');
-    return digits.length >= 4 && digits.slice(-4) === last4;
-  });
-}
-
 export function dbRowToStudent(row: Record<string, unknown>): Student {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(row)) {

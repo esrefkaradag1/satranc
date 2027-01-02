@@ -18,7 +18,7 @@ import {
   filterOrgRecordsForAdminClub,
   pickPrimaryCoachRecord,
 } from './lib/orgScope';
-import { Student, StudentLessonLogEntry, Transaction, Lesson, Puzzle, HomeworkAssignment, HomeworkAttachment, HomeworkPuzzleAttempt, HomeworkSubmission, InventoryItem, GalleryItem, ActivityLog, AttendanceRecord, AuthUser, ScheduleEntry, ScheduleEntryStatus, Coach, Club, PerformanceAnalysis, CoachAiReport, Tournament, StudentDailyTarget, DisciplineBranch, LessonPackage, TrainingGroup, AppRole } from './types';
+import { Student, StudentLessonLogEntry, Transaction, Lesson, Puzzle, HomeworkAssignment, HomeworkAttachment, HomeworkPuzzleAttempt, HomeworkSubmission, InventoryItem, GalleryItem, ActivityLog, AttendanceRecord, AuthUser, MemberLoginResult, ScheduleEntry, ScheduleEntryStatus, Coach, Club, PerformanceAnalysis, CoachAiReport, Tournament, StudentDailyTarget, DisciplineBranch, LessonPackage, TrainingGroup, AppRole } from './types';
 import { MOCK_STUDENTS } from './constants';
 import { canWriteSupabase, getServiceSupabase, hasSessionToken, isSupabaseBackend, readSessionScope, readSessionToken, SESSION_TOKEN_KEY, supabase } from './services/supabase';
 import { visibleForClubScope } from './lib/clubOwnership';
@@ -26,7 +26,6 @@ import { homeworkAssigneesOverlap } from './lib/homeworkPanelUtils';
 import { homeworkAssignmentCategory } from './lib/homeworkStatsBuilders';
 import { looksLikeLichessPuzzleId, materializeLichessPuzzleRecord } from './lib/puzzlePlayUtils';
 import { insertHomeworkAttemptSupabase, detectHomeworkAttemptPayloadStyle, setCachedHomeworkAttemptPayloadStyle } from './lib/homeworkAttemptDb.mjs';
-import { findStudentForLogin, verifyStudentLoginPin } from './lib/studentParentAuth.ts';
 import {
   clearStaffAuthBackup,
   hasStaffAuthBackup,
@@ -74,7 +73,7 @@ import {
   removeTrainingGroupLessonsFromList,
 } from './lib/syncGroupLessons';
 import { attendanceRecordsShareSession } from './lib/attendanceSession';
-import { getPermissionsForAuth, hasPermission as checkPermission, defaultPermissionsForRole, resolveCustomRoleIdForAuth, withImpliedPermissions } from './lib/rolePermissions';
+import { getPermissionsForAuth, hasPermission as checkPermission, defaultPermissionsForRole, resolveCustomRoleIdForAuth } from './lib/rolePermissions';
 import {
   loadRolesLocal,
   loadRolePermissionsLocal,
@@ -82,6 +81,8 @@ import {
   saveRolePermissionsLocal,
   fetchRolesFromSupabase,
   persistRoleToSupabase,
+  assignRoleInSupabase,
+  fetchAssignedRoleId,
   deleteRoleFromSupabase,
   persistRolePermissionsToSupabase,
   seedSystemRolesIfEmpty,
@@ -243,12 +244,14 @@ interface AppContextType {
   appRoles: AppRole[];
   rolePermissionMap: Record<string, string[]>;
   rolesLoaded: boolean;
-  createAppRole: (role: Omit<AppRole, 'id' | 'createdAt' | 'slug'> & { slug?: string }) => AppRole;
-  updateAppRole: (id: string, patch: Partial<AppRole>) => void;
-  deleteAppRole: (id: string) => void;
+  /** Rolü izinleriyle birlikte kaydeder; kayıt başarısızsa `null` döner. */
+  createAppRole: (role: Omit<AppRole, 'id' | 'createdAt' | 'slug'>, permKeys?: string[]) => Promise<AppRole | null>;
+  updateAppRole: (id: string, patch: Pick<AppRole, 'name' | 'description'>) => Promise<boolean>;
+  deleteAppRole: (id: string) => Promise<boolean>;
+  /** Antrenör/kulübe rol atar; `undefined` varsayılan role döndürür. */
+  assignAppRole: (target: 'coach' | 'club', id: string, roleId: string | undefined) => Promise<boolean>;
   setRolePermissions: (roleId: string, permKeys: string[]) => Promise<boolean>;
   refreshRoles: () => Promise<void>;
-  getAuthPermissions: () => Set<string>;
   authPermissions: Set<string>;
   hasAuthPermission: (key: string) => boolean;
 
@@ -258,8 +261,8 @@ interface AppContextType {
   loginAdmin: (password: string) => Promise<boolean>;
   loginCoach: (identifier: string, password: string) => Promise<boolean>;
   loginClub: (username: string, password: string) => Promise<boolean>;
-  loginParent: (studentIdOrPhone: string, pin: string) => Promise<true | false | 'inactive'>;
-  loginStudent: (studentIdOrPhone: string, pin: string) => Promise<true | false | 'inactive'>;
+  loginParent: (studentIdOrPhone: string, pin: string, newPassword?: string) => Promise<MemberLoginResult>;
+  loginStudent: (studentIdOrPhone: string, pin: string, newPassword?: string) => Promise<MemberLoginResult>;
   logout: () => void;
   /** Antrenör/admin/kulüp: şifre girmeden öğrenci veya veli paneline gir. */
   enterStudentOrParentPanel: (studentId: string, viewAs: 'student' | 'parent') => boolean;
@@ -2179,13 +2182,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     role: 'admin' | 'club' | 'coach' | 'student' | 'parent',
     identifier: string,
     password: string,
+    newPassword?: string,
   ): Promise<Record<string, unknown> | null> => {
     let res: Response;
     try {
       res = await fetch('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role, identifier: identifier.trim(), password: password.trim() }),
+        body: JSON.stringify({
+          role,
+          identifier: identifier.trim(),
+          password: password.trim(),
+          ...(newPassword ? { newPassword: newPassword.trim() } : {}),
+        }),
       });
     } catch {
       throw new Error('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
@@ -2193,6 +2202,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (res.status === 401) return null;
     if (res.status === 403 && body.inactive) return { inactive: true };
+    // Şifresi belirlenmemiş hesap: oturum açılmaz, giriş ekranı yeni şifre ister.
+    if (res.status === 403 && body.mustSetPassword) return { mustSetPassword: true };
     if (!res.ok) throw new Error(String(body.error || `Giriş başarısız (HTTP ${res.status}).`));
     try {
       if (typeof body.token === 'string') localStorage.setItem(SESSION_TOKEN_KEY, body.token);
@@ -2235,7 +2246,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       coachName: coach.name || undefined,
       branch: scope.branch || 'Merkez',
       clubId: scope.clubId,
-      roleId: coach.roleId,
+      // Sunucunun az önce okuduğu rol geçerli; tarayıcıdaki liste eski olabilir.
+      roleId: verified.find((v) => v.id === coach.id)?.roleId,
     });
     return true;
   }, [postLogin, completeLogin, coaches, clubs, branchOfficeRecords, students, trainingGroups]);
@@ -2250,7 +2262,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       role: 'club',
       branch: ((local?.name ?? club.name) || 'Merkez').trim(),
       clubId: club.id,
-      roleId: local?.roleId ?? club.roleId,
+      roleId: club.roleId,
     });
     return true;
   }, [postLogin, completeLogin, clubs]);
@@ -2260,11 +2272,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     role: 'student' | 'parent',
     studentIdOrPhone: string,
     pin: string,
-  ): Promise<true | false | 'inactive'> => {
+    newPassword?: string,
+  ): Promise<MemberLoginResult> => {
     if (!studentIdOrPhone.trim() || !pin.trim()) return false;
-    const r = await postLogin(role, studentIdOrPhone, pin);
+    const r = await postLogin(role, studentIdOrPhone, pin, newPassword);
     if (!r) return false;
     if (r.inactive) return 'inactive';
+    if (r.mustSetPassword) return 'set-password';
     const studentId = String(r.studentId ?? '');
     const fromServer = r.student as Student | undefined;
     if (!studentId) return false;
@@ -2285,13 +2299,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [postLogin, completeLogin]);
 
   const loginParent = useCallback(
-    (studentIdOrPhone: string, pin: string) => loginStudentOrParent('parent', studentIdOrPhone, pin),
+    (studentIdOrPhone: string, pin: string, newPassword?: string) => loginStudentOrParent('parent', studentIdOrPhone, pin, newPassword),
     [loginStudentOrParent],
   );
 
   /** Öğrenci girişi: öğrenci no, kullanıcı adı veya veli telefonu + şifre/PIN */
   const loginStudent = useCallback(
-    (studentIdOrPhone: string, pin: string) => loginStudentOrParent('student', studentIdOrPhone, pin),
+    (studentIdOrPhone: string, pin: string, newPassword?: string) => loginStudentOrParent('student', studentIdOrPhone, pin, newPassword),
     [loginStudentOrParent],
   );
 
@@ -2362,8 +2376,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await seedSystemRolesIfEmpty();
       const remote = await fetchRolesFromSupabase();
       if (remote) {
-        setAppRoles(remote.roles);
-        setRolePermissionMap(remote.permissions);
+        // Aynı içerik yeniden yazılmasın: gereksiz çizim ve form sıfırlanması olmasın.
+        setAppRoles((prev) => (JSON.stringify(prev) === JSON.stringify(remote.roles) ? prev : remote.roles));
+        setRolePermissionMap((prev) =>
+          JSON.stringify(prev) === JSON.stringify(remote.permissions) ? prev : remote.permissions,
+        );
         saveRolesLocal(remote.roles);
         saveRolePermissionsLocal(remote.permissions);
         setRolesLoaded(true);
@@ -2394,6 +2411,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     refreshRoles,
   ]);
 
+  /** Oturum açıkken yönetici rolü/izinleri değiştirirse yeniden giriş gerekmeden uygulansın. */
+  const roleSyncTarget = auth?.role === 'coach' ? 'coach' : auth?.role === 'club' ? 'club' : null;
+  const roleSyncId = auth?.role === 'coach' ? auth.coachId : auth?.role === 'club' ? auth.clubId : undefined;
+  useEffect(() => {
+    if (!useSupabase || !auth || auth.role === 'admin') return;
+    let stopped = false;
+    let lastAt = Date.now();
+    const sync = async (minGapMs: number) => {
+      if (document.hidden || Date.now() - lastAt < minGapMs) return;
+      lastAt = Date.now();
+      await refreshRoles();
+      if (!roleSyncTarget || !roleSyncId) return;
+      const roleId = await fetchAssignedRoleId(roleSyncTarget, roleSyncId);
+      if (stopped || roleId === undefined) return;
+      const apply = <T extends { id: string; roleId?: string }>(list: T[]): T[] =>
+        list.some((x) => x.id === roleSyncId && (x.roleId ?? null) !== roleId)
+          ? list.map((x) => (x.id === roleSyncId ? { ...x, roleId: roleId ?? undefined } : x))
+          : list;
+      if (roleSyncTarget === 'coach') setCoaches(apply);
+      else setClubs(apply);
+    };
+    const timer = window.setInterval(() => void sync(0), 120_000);
+    const onFocus = () => void sync(30_000);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [useSupabase, auth?.role, roleSyncTarget, roleSyncId, refreshRoles]);
+
   useEffect(() => {
     if (!hydrated.current || useSupabase) return;
     saveRolesLocal(appRoles);
@@ -2401,16 +2449,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [appRoles, rolePermissionMap, useSupabase]);
 
   const createAppRole = useCallback(
-    (input: Omit<AppRole, 'id' | 'createdAt' | 'slug'> & { slug?: string }): AppRole => {
-      const baseSlug = slugifyRoleName(input.slug ?? input.name) || 'rol';
-      let slug = baseSlug;
-      let n = 1;
-      while (appRoles.some((r) => r.slug === slug)) {
-        slug = `${baseSlug}-${n++}`;
-      }
+    async (input: Omit<AppRole, 'id' | 'createdAt' | 'slug'>, permKeys?: string[]): Promise<AppRole | null> => {
+      const id = generateRoleId();
+      const base = slugifyRoleName(input.name) || 'rol';
       const role: AppRole = {
-        id: generateRoleId(),
-        slug,
+        id,
+        slug: appRoles.some((r) => r.slug === base) ? `${base.slice(0, 40)}-${id.slice(-5)}` : base,
         name: input.name.trim(),
         panel: input.panel,
         description: input.description?.trim() || undefined,
@@ -2418,44 +2462,78 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isSystem: false,
         createdAt: new Date().toISOString(),
       };
-      setAppRoles((prev) => [...prev, role]);
-      const defaultPerms = defaultPermissionsForRole(input.panel === 'parent' ? 'parent' : input.panel);
-      setRolePermissionMap((prev) => ({ ...prev, [role.id]: defaultPerms }));
+      const perms = [...new Set(permKeys ?? defaultPermissionsForRole(input.panel))];
       if (useSupabase) {
-        void persistRoleToSupabase(role);
+        // Sıra önemli: izin satırları role bağlı; rol yazılmadan gönderilirse izinler reddedilir.
+        let result = await persistRoleToSupabase(role);
+        if (result.ok) {
+          result = await persistRolePermissionsToSupabase(role.id, perms);
+          if (!result.ok) await deleteRoleFromSupabase(role.id);
+        }
+        if (!result.ok) {
+          showToast(`Rol kaydedilemedi: ${result.error ?? 'bilinmeyen hata'}`, 'error');
+          return null;
+        }
       }
+      setAppRoles((prev) => [...prev, role]);
+      setRolePermissionMap((prev) => ({ ...prev, [role.id]: perms }));
       return role;
     },
-    [appRoles, useSupabase],
+    [appRoles, useSupabase, showToast],
   );
 
   const updateAppRole = useCallback(
-    (id: string, patch: Partial<AppRole>) => {
-      setAppRoles((prev) => {
-        const next = prev.map((r) => (r.id === id ? { ...r, ...patch } : r));
-        const updated = next.find((r) => r.id === id);
-        if (updated && useSupabase) void persistRoleToSupabase(updated);
-        return next;
-      });
+    async (id: string, patch: Pick<AppRole, 'name' | 'description'>): Promise<boolean> => {
+      const current = appRoles.find((r) => r.id === id);
+      if (!current) return false;
+      const updated = { ...current, ...patch };
+      if (useSupabase) {
+        const result = await persistRoleToSupabase(updated);
+        if (!result.ok) {
+          showToast(`Rol bilgisi kaydedilemedi: ${result.error ?? 'bilinmeyen hata'}`, 'error');
+          return false;
+        }
+      }
+      setAppRoles((prev) => prev.map((r) => (r.id === id ? updated : r)));
+      return true;
     },
-    [useSupabase],
+    [appRoles, useSupabase, showToast],
   );
 
   const deleteAppRole = useCallback(
-    (id: string) => {
+    async (id: string): Promise<boolean> => {
       const role = appRoles.find((r) => r.id === id);
-      if (!role || role.isSystem) return;
+      if (!role || role.isSystem) return false;
+      if (useSupabase) {
+        const result = await deleteRoleFromSupabase(id);
+        if (!result.ok) {
+          showToast(`Rol silinemedi: ${result.error ?? 'bilinmeyen hata'}`, 'error');
+          return false;
+        }
+      }
       setAppRoles((prev) => prev.filter((r) => r.id !== id));
-      setRolePermissionMap((prev) => {
-        const copy = { ...prev };
-        delete copy[id];
-        return copy;
-      });
+      setRolePermissionMap(({ [id]: _removed, ...rest }) => rest);
       setCoaches((prev) => prev.map((c) => (c.roleId === id ? { ...c, roleId: undefined } : c)));
       setClubs((prev) => prev.map((c) => (c.roleId === id ? { ...c, roleId: undefined } : c)));
-      if (useSupabase) void deleteRoleFromSupabase(id);
+      return true;
     },
-    [appRoles, useSupabase],
+    [appRoles, useSupabase, showToast],
+  );
+
+  const assignAppRole = useCallback(
+    async (target: 'coach' | 'club', id: string, roleId: string | undefined): Promise<boolean> => {
+      if (useSupabase) {
+        const result = await assignRoleInSupabase(target, id, roleId);
+        if (!result.ok) {
+          showToast(`Rol atanamadı: ${result.error ?? 'bilinmeyen hata'}`, 'error');
+          return false;
+        }
+      }
+      if (target === 'coach') setCoaches((prev) => prev.map((c) => (c.id === id ? { ...c, roleId } : c)));
+      else setClubs((prev) => prev.map((c) => (c.id === id ? { ...c, roleId } : c)));
+      return true;
+    },
+    [useSupabase, showToast],
   );
 
   const setRolePermissions = useCallback(
@@ -2484,21 +2562,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [useSupabase, rolePermissionMap, showToast],
   );
 
-  const getAuthPermissions = useCallback((): Set<string> => {
-    if (!auth) return new Set();
-    const customRoleId = resolveCustomRoleIdForAuth(auth, { coaches, clubs });
-    return getPermissionsForAuth(auth, rolePermissionMap, customRoleId, rolesLoaded);
-  }, [auth, coaches, clubs, rolePermissionMap, rolesLoaded]);
-
-  const authPermissions = useMemo(() => withImpliedPermissions(getAuthPermissions(), auth?.role), [getAuthPermissions, auth?.role]);
+  const authPermissions = useMemo(
+    () =>
+      getPermissionsForAuth(
+        auth,
+        rolePermissionMap,
+        auth ? resolveCustomRoleIdForAuth(auth, { coaches, clubs }) : undefined,
+      ),
+    [auth, coaches, clubs, rolePermissionMap],
+  );
 
   const hasAuthPermission = useCallback(
     (key: string) => {
       if (!auth) return false;
-      const customRoleId = resolveCustomRoleIdForAuth(auth, { coaches, clubs });
-      return checkPermission(auth, rolePermissionMap, key, customRoleId, rolesLoaded);
+      return checkPermission(auth, rolePermissionMap, key, resolveCustomRoleIdForAuth(auth, { coaches, clubs }));
     },
-    [auth, coaches, clubs, rolePermissionMap, rolesLoaded],
+    [auth, coaches, clubs, rolePermissionMap],
   );
 
   const [initialDataLoaded, setInitialDataLoaded] = useState(() => !isSupabaseBackend());
@@ -2685,12 +2764,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clubs.find((c) => normalizeClubKey(c.name) === normalizeClubKey(auth.branch));
     if (!club) return;
     const needsClubId = !auth.clubId;
-    const needsRoleId = club.roleId && auth.roleId !== club.roleId;
+    const needsRoleId = auth.roleId !== club.roleId;
     if (needsClubId || needsRoleId) {
       setAuth({
         ...auth,
         clubId: auth.clubId ?? club.id,
-        roleId: club.roleId ?? auth.roleId,
+        roleId: club.roleId,
       });
     }
   }, [auth, clubs]);
@@ -2711,7 +2790,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       branchOfficeRecords,
       clubs,
     );
-    const needsRoleId = !!coach.roleId && auth.roleId !== coach.roleId;
+    const needsRoleId = auth.roleId !== coach.roleId;
     const needsCoachId = !auth.coachId;
     const needsClubId = !!scope.clubId && auth.clubId !== scope.clubId;
     const needsBranch = !!scope.branch && normalizeClubKey(auth.branch) !== normalizeClubKey(scope.branch);
@@ -2720,7 +2799,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuth({
       ...auth,
       coachId: auth.coachId ?? coach.id,
-      roleId: coach.roleId ?? auth.roleId,
+      roleId: coach.roleId,
       clubId: scope.clubId ?? auth.clubId,
       branch: scope.branch || auth.branch,
       coachName: coach.name || auth.coachName,
@@ -3271,6 +3350,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Şifre değişmiyorsa sütuna dokunma: tarayıcıdaki eski kopya, sunucunun girişte
       // özete çevirdiği şifrenin üzerine düz metni geri yazmasın.
       if (patch.password === undefined) delete row.password;
+      // Rol ve kulüp yalnız açıkça değiştirildiğinde yazılır; antrenör kendi profilini
+      // kaydederken yöneticinin yeni atadığı rolü eski kopyayla ezmesin.
+      if (!('roleId' in patch)) delete row.role_id;
+      if (!('clubId' in patch)) delete row.club_id;
       const { error } = await sb.from('coaches').update(row).eq('id', id);
       if (error) console.error('Supabase coaches update error:', error);
     } catch (err) { console.error('Supabase coaches throw error:', err); }
@@ -3368,7 +3451,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addActivityLog({ user: CURRENT_USER, action: 'Turnuva Oluşturuldu', target: full.name, type: 'success' });
     const sb = getServiceSupabase();
     if (sb) {
-      sb.from('tournaments').insert(tournamentToDb(full)).then(({ error }) => {
+      const row = tournamentToDb(full);
+      const write = async () => {
+        const res = await sb.from('tournaments').insert(row);
+        if (!res.error || !/invited_groups/.test(res.error.message)) return res;
+        const { invited_groups: _omit, ...rest } = row;
+        return sb.from('tournaments').insert(rest);
+      };
+      write().then(({ error }) => {
         if (error) {
           console.error('Supabase tournaments insert error:', error);
           showToast('Turnuva sunucuya kaydedilemedi (sayfa yenilenince kaybolur). Supabase migration dosyasını (supabase_live_tournaments.sql) çalıştırdığınızdan emin olun.', 'error');
@@ -3381,7 +3471,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTournaments((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
     const sb = getServiceSupabase();
     if (sb) {
-      sb.from('tournaments').update(tournamentPatchToDb(patch)).eq('id', id).then(({ error }) => {
+      const row = tournamentPatchToDb(patch);
+      const write = async () => {
+        const res = await sb.from('tournaments').update(row).eq('id', id);
+        if (!res.error || !/invited_groups/.test(res.error.message)) return res;
+        const { invited_groups: _omit, ...rest } = row;
+        return sb.from('tournaments').update(rest).eq('id', id);
+      };
+      write().then(({ error }) => {
         if (error) {
           console.error('Supabase tournaments update error:', error);
           showToast('Turnuva değişikliği sunucuya kaydedilemedi (sayfa yenilenince kaybolur). Supabase migration dosyasını (supabase_live_tournaments.sql) çalıştırdığınızdan emin olun.', 'error');
@@ -4345,7 +4442,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (patch.address !== undefined) payload.address = patch.address ?? null;
       if (patch.activeDays !== undefined) payload.active_days = patch.activeDays;
       if (patch.loginUsername !== undefined) payload.login_username = patch.loginUsername ?? null;
-      if (patch.roleId !== undefined) payload.role_id = patch.roleId ?? null;
+      if ('roleId' in patch) payload.role_id = patch.roleId ?? null;
       if (patch.leaderboardPoints !== undefined) payload.leaderboard_points = patch.leaderboardPoints ?? null;
       if (patch.logoUrl !== undefined) payload.logo_url = patch.logoUrl ?? null;
       if (patch.profile !== undefined) payload.profile = patch.profile ?? null;
@@ -4891,8 +4988,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       performanceAnalyses, addPerformanceAnalysis, updatePerformanceAnalysis, deletePerformanceAnalysis,
       coachAiReports, addCoachAiReport, deleteCoachAiReport,
       tournaments, addTournament, updateTournament, applyRemoteTournament, deleteTournament,
-      appRoles, rolePermissionMap, rolesLoaded, createAppRole, updateAppRole, deleteAppRole, setRolePermissions, refreshRoles,
-      getAuthPermissions, authPermissions, hasAuthPermission,
+      appRoles, rolePermissionMap, rolesLoaded, createAppRole, updateAppRole, deleteAppRole, assignAppRole, setRolePermissions, refreshRoles,
+      authPermissions, hasAuthPermission,
       auth, apiStudent, loginAdmin, loginCoach, loginClub, loginParent, loginStudent, logout, enterStudentOrParentPanel, isStaffImpersonating, setAuthWithStudent, refreshFromStorage,
       refreshStudentsFromSupabase,
       initialDataLoaded,

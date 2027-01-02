@@ -10,7 +10,10 @@ export type NotificationEvent =
   | 'lesson_absent'
   | 'training_completed'
   | 'training_partial'
-  | 'training_incomplete';
+  | 'training_incomplete'
+  | 'dues_reminder'
+  | 'dues_overdue'
+  | 'tournament_invite';
 
 export type NotificationDeliveryRule = {
   event: NotificationEvent;
@@ -37,11 +40,14 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
   'training_completed',
   'training_partial',
   'training_incomplete',
+  'dues_reminder',
+  'dues_overdue',
+  'tournament_invite',
 ];
 
 export const NOTIFICATION_EVENT_META: Record<
   NotificationEvent,
-  { label: string; description: string; category: 'kayit' | 'ders' | 'antrenman' }
+  { label: string; description: string; category: 'kayit' | 'ders' | 'antrenman' | 'aidat' | 'turnuva' }
 > = {
   parent_login: {
     label: 'Veli giriş bilgileri',
@@ -83,6 +89,21 @@ export const NOTIFICATION_EVENT_META: Record<
     description: 'Günlük hedef hiç yapılmadı (akşam 23:00)',
     category: 'antrenman',
   },
+  dues_reminder: {
+    label: 'Aidat hatırlatma',
+    description: 'Öğrencinin "Hatırlatma günü"nde, o ayın aidatı ödenmemişse (sabah 10:00)',
+    category: 'aidat',
+  },
+  dues_overdue: {
+    label: 'Aidat gecikti',
+    description: 'Hatırlatma gününden "Gecikme hatırlatması" kadar gün sonra hâlâ ödenmemişse (sabah 10:00)',
+    category: 'aidat',
+  },
+  tournament_invite: {
+    label: 'Yeni turnuva',
+    description: 'Turnuva açıldığında davetli grupların öğrenci ve velilerine',
+    category: 'turnuva',
+  },
 };
 
 export const DEFAULT_NOTIFICATION_CHANNELS: Record<NotificationEvent, NotificationChannel> = {
@@ -94,6 +115,10 @@ export const DEFAULT_NOTIFICATION_CHANNELS: Record<NotificationEvent, Notificati
   training_completed: 'both',
   training_partial: 'both',
   training_incomplete: 'both',
+  // Ödeme mesajları yönetici açana kadar gitmez
+  dues_reminder: 'off',
+  dues_overdue: 'off',
+  tournament_invite: 'panel',
 };
 
 export const CHANNEL_LABELS: Record<NotificationChannel, string> = {
@@ -161,6 +186,11 @@ export function buildPanelNotificationContent(
       return {
         title: 'Antrenman yapılmadı',
         body: `${studentName} bugünkü antrenman hedefini yapmadı (${date}). Lütfen platformda antrenmanı tamamlamasını hatırlatın.`,
+      };
+    case 'tournament_invite':
+      return {
+        title: `Yeni turnuva: ${ctx.lessonName || 'Turnuva'}`,
+        body: `${studentName} turnuvaya davetli. Başlangıç: ${date}. Katılmak için öğrenci panelinde Turnuvalar sayfasını açın.`,
       };
     default:
       return {

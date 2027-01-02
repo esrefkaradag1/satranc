@@ -20,8 +20,11 @@ export type CachedStudentPeriodStats = {
   cachedAt: number;
 };
 
-/** 2: turnuva maçları artık çift sayılmıyor. */
-export const PERIOD_GAME_COUNT_VERSION = 2;
+/**
+ * 2: turnuva maçları artık çift sayılmıyor.
+ * 3: ay başında haftalık özete önceki ayın günleri karışmıyor; iptal edilen maçlar sayılmıyor.
+ */
+export const PERIOD_GAME_COUNT_VERSION = 3;
 
 type CacheFile = {
   version: 1;
@@ -34,7 +37,8 @@ type CacheFile = {
 // bile, çünkü sorun okuma tarafında değil, önceden besleyen veride. v1'den asla
 // göç etmiyoruz (olası kirli veriyi taşımamak için); her tarayıcı temiz başlar.
 // v3: turnuva maçları çift sayılmış (şişkin maç sayısı) eski önbellek bırakılır
-const STORAGE_KEY = 'netchess_leaderboard_period_v3';
+// v4: önceki ayın günleri karışmış (şişkin maç sayısı) eski önbellek bırakılır
+const STORAGE_KEY = 'netchess_leaderboard_period_v4';
 /** Haftalık dönem boyunca sakla (8 gün tampon). */
 const CACHE_TTL_MS = 8 * 24 * 60 * 60 * 1000;
 
@@ -110,6 +114,19 @@ function mergeGameResultsByMode(a: GameResultsByMode, b: GameResultsByMode): Gam
     };
   }
   return out;
+}
+
+/**
+ * Eski sürümle yazılmış kaydın maç sayısı şişkin olabilir: sonucu bilinen maçlara indirilir.
+ * Sonucu henüz bilinmeyen gerçek maçlar, günlük özetlerden ve maç listesinden geri eklenir.
+ */
+export function dropStaleGameCount<T extends Omit<CachedStudentPeriodStats, 'cachedAt'>>(stats: T): T {
+  if ((stats.countVersion ?? 0) >= PERIOD_GAME_COUNT_VERSION) return stats;
+  return {
+    ...stats,
+    games: stats.wins + stats.draws + stats.losses,
+    countVersion: PERIOD_GAME_COUNT_VERSION,
+  };
 }
 
 /** Dönem içinde puanlar geriye gitmesin — API boş dönse bile son bilinen değer korunur. */
